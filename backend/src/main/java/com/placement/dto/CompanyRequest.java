@@ -1,5 +1,6 @@
 package com.placement.dto;
 
+import com.placement.validation.SafeHttpUrl;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -28,6 +29,7 @@ public class CompanyRequest {
     private String industry;
 
     @Size(max = 255, message = "Website must be at most 255 characters")
+    @SafeHttpUrl(message = "Website must be a valid http:// or https:// URL")
     @Schema(description = "Company website URL", example = "https://acme.com")
     private String website;
 
@@ -40,6 +42,7 @@ public class CompanyRequest {
     private String description;
 
     @Size(max = 500, message = "Logo URL must be at most 500 characters")
+    @SafeHttpUrl(message = "Logo URL must be a valid http:// or https:// URL")
     @Schema(description = "Company logo URL", example = "https://acme.com/logo.png")
     private String logo;
 }

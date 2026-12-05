@@ -86,15 +86,22 @@ api.interceptors.response.use(
     const status = error?.response?.status;
     const requestUrl = error?.config?.url || '';
 
-    // Handle expired or invalid JWT tokens.
+    // Handle expired, disabled, or revoked JWT tokens.
     // Let login/auth pages handle their own 401 responses.
+    let sessionExpiredMessage = null;
     if (status === 401) {
       if (!requestUrl.includes('/api/auth/')) {
         safeClearAuth();
+        sessionExpiredMessage =
+          'Your session has expired or is no longer valid. Please sign in again.';
 
         try {
           if (typeof window !== 'undefined') {
-            window.dispatchEvent(new Event('auth:unauthorized'));
+            window.dispatchEvent(
+              new CustomEvent('auth:unauthorized', {
+                detail: { message: sessionExpiredMessage },
+              })
+            );
           }
         } catch {
           // Ignore browser event errors
@@ -102,19 +109,31 @@ api.interceptors.response.use(
       }
     }
 
-    // Use a useful message when the server is unreachable.
+    const retryAfterRaw =
+      error?.response?.data?.retryAfterSeconds ??
+      error?.response?.headers?.['retry-after'] ??
+      error?.response?.headers?.['Retry-After'];
+    const parsedRetryAfter = retryAfterRaw != null ? Number.parseInt(retryAfterRaw, 10) : NaN;
+    const retryAfterSeconds = Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0 ? parsedRetryAfter : undefined;
+
+    // Use a useful message when the server is unreachable or session was revoked.
     let message =
+      sessionExpiredMessage ||
       error?.response?.data?.error ||
       error?.response?.data?.message ||
       error?.message ||
       'Request failed';
 
+    if (status === 429 && retryAfterSeconds && !String(message).toLowerCase().includes('second')) {
+      message = `${message} (Retry in ${retryAfterSeconds}s.)`;
+    }
+
     if (!error.response && error.code === 'ECONNABORTED') {
       message =
-        'The server took too long to respond. On the free Render tier, the backend may take 30-60 seconds to spin up from sleep. Please wait a moment and try again.';
+        'The server took too long to respond. Please wait a moment and try again.';
     } else if (!error.response) {
       message =
-        'Network Error: Unable to reach the backend. Check the backend URL, CORS configuration, and Render service status.';
+        'Network Error: Unable to reach the server. Please check your connection and try again.';
     }
 
     const normalizedError = {
@@ -122,6 +141,7 @@ api.interceptors.response.use(
       message,
       status: status ?? 0,
       code: error?.code,
+      retryAfterSeconds,
       details: error?.response?.data ?? undefined,
       response: error?.response,
     };

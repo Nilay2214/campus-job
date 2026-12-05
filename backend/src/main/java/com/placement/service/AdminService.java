@@ -106,6 +106,9 @@ public List<AdminUserDTO> listUsers() {
         }
 
         user.setEnabled(enabled);
+        // Increment tokenVersion on both disable and re-enable so previously issued JWTs
+        // cannot be used while disabled or replayed after re-enabling.
+        user.incrementTokenVersion();
         user = userRepository.save(user);
 
         // Audit log entry is derived from sourcing entities (see getAuditLogs), so a

@@ -1,421 +1,355 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
 import { toast } from 'react-toastify';
-
+import {
+  Award,
+  Briefcase,
+  Calendar,
+  FileCheck2,
+  Send,
+  Sparkles,
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import jobService from '../../services/jobService';
 import applicationService from '../../services/applicationService';
+import studentProfileService from '../../services/studentProfileService';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import Skeleton from '../../components/ui/Skeleton';
+import StatCard from '../../components/ui/StatCard';
+import ApplicationProgressCard from '../../components/dashboard/ApplicationProgressCard';
+import LatestOpportunitiesCard from '../../components/dashboard/LatestOpportunitiesCard';
+import RecentApplicationsCard from '../../components/dashboard/RecentApplicationsCard';
+import QuickActionsCard from '../../components/dashboard/QuickActionsCard';
+import ProfileCompletionCard from '../../components/profile/ProfileCompletionCard';
+import {
+  computeApplicationMetrics,
+  computeProfileCompletion,
+  extractSectionError,
+  formatDisplayDate,
+  getGreetingByHour,
+} from '../../utils/studentDashboardUtils';
 
-import LoadingSkeleton from '../../components/jobs/LoadingSkeleton';
-import ErrorState from '../../components/jobs/ErrorState';
-import EmptyState from '../../components/jobs/EmptyState';
-
-// Normalize an application from the backend into a single shape the UI can render.
-// The live backend returns ApplicationDTO with FLAT fields (jobTitle, jobLocation,
-// jobSalaryMin, jobSalaryMax, jobExperience, jobStatus, companyName, appliedAt).
-// We prefer those, and fall back to the nested `job.*` shape for robustness.
-const normalizeApplication = (app) => {
-  if (!app) return null;
-
-  const job = app?.job ?? app?.jobDetail ?? app?.jobDTO ?? app?.applicationJob ?? app?.jobResponse ?? {};
-  const company = job?.company ?? app?.company ?? {};
-
-  return {
-    // Identity
-    id: app?.id ?? null,
-    jobId: app?.jobId ?? app?.job_id ?? job?.id ?? null,
-
-    // Status
-    status: app?.status ?? app?.applicationStatus ?? app?.state ?? 'PENDING',
-
-    // Job title (flat preferred)
-    title: app?.jobTitle ?? job?.title ?? app?.title ?? '—',
-
-    // Company (flat preferred)
-    companyName: app?.companyName ?? company?.name ?? job?.companyName ?? '—',
-
-    // Location (flat preferred)
-    location: app?.jobLocation ?? job?.location ?? app?.location ?? '—',
-
-    // Experience (flat preferred)
-    experience: app?.jobExperience ?? job?.experience ?? app?.experience ?? '—',
-
-    // Salary (flat preferred)
-    salaryMin: app?.jobSalaryMin ?? job?.salaryMin ?? app?.salaryMin,
-    salaryMax: app?.jobSalaryMax ?? job?.salaryMax ?? app?.salaryMax,
-
-    // Applied date (flat DTO uses `appliedAt`)
-    appliedAt: app?.appliedAt ?? app?.appliedDate ?? app?.createdAt ?? app?.applied_on ?? null,
-  };
-};
-
-const statusToCount = (apps) => {
-  const list = Array.isArray(apps) ? apps : [];
-
-  let shortlisted = 0;
-  let selected = 0;
-
-  for (const raw of list) {
-    const app = normalizeApplication(raw);
-    const status = String(app?.status ?? '').trim().toUpperCase();
-    if (status === 'SHORTLISTED') shortlisted += 1;
-    if (status === 'SELECTED') selected += 1;
-  }
-
-  return { shortlisted, selected, total: list.length };
-};
-
-const getJobId = (job) => job?.id ?? job?.jobId ?? job?.job_id;
-
-const getJobCompany = (job) => job?.company?.name ?? job?.companyName ?? '—';
-
-const getJobSalaryText = (job) => {
-  const min = job?.salaryMin;
-  const max = job?.salaryMax;
-
-  const nMin = Number(min);
-  const nMax = Number(max);
-  if (!Number.isFinite(nMin) && !Number.isFinite(nMax)) return '—';
-
-  const toLPA = (v) => {
-    const lpa = Math.round((v / 100000) * 10) / 10;
-    return Number.isInteger(lpa) ? `${lpa}` : lpa.toFixed(1);
-  };
-
-  const safeMin = Number.isFinite(nMin) ? `₹${toLPA(nMin)} LPA` : '₹—';
-  const safeMax = Number.isFinite(nMax) ? `₹${toLPA(nMax)} LPA` : '₹—';
-  return `${safeMin} – ${safeMax}`;
-};
-
-const formatDate = (value) => {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-};
-
-const statusToBadgeClass = (status) => {
-  const s = String(status ?? '').trim().toUpperCase();
-
-  if (s === 'PENDING') return 'bg-blue-900/40 text-blue-200 border-blue-800/60';
-  if (s === 'SHORTLISTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-  if (s === 'REJECTED') return 'bg-red-900/40 text-red-200 border-red-800/60';
-  if (s === 'SELECTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-
-  return 'bg-slate-800 text-slate-200 border-slate-700';
+const LATEST_JOBS_PARAMS = {
+  page: 0,
+  size: 5,
+  sortBy: 'createdAt',
+  direction: 'desc',
 };
 
 const StudentDashboard = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  // Section states tracked independently so one section failure doesn't blank out others.
+  const [jobsState, setJobsState] = useState({
+    loading: true,
+    error: '',
+    jobs: [],
+    totalElements: null,
+  });
+  const [appsState, setAppsState] = useState({
+    loading: true,
+    error: '',
+    applications: [],
+  });
+  const [profileState, setProfileState] = useState({
+    loading: true,
+    error: '',
+    profile: null,
+  });
+  const [applyingJobId, setApplyingJobId] = useState(null);
 
-  const [jobs, setJobs] = useState([]);
-  const [applications, setApplications] = useState([]);
-
-  const fetchAll = async () => {
-    setLoading(true);
-    setError('');
-
-    try {
-      // Latest jobs (backend supports pagination/sorting via getJobs)
-      const jobsPage = await jobService.getJobs({
-        page: 0,
-        size: 5,
-        sortBy: 'createdAt',
-        direction: 'desc',
-      });
-      setJobs(jobsPage?.content ?? []);
-
-      const apps = await applicationService.getMyApplications();
-      const list = Array.isArray(apps) ? apps : apps?.content ?? apps?.items ?? [];
-      setApplications(list);
-    } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to load dashboard data';
-      setError(msg);
-      toast.error(msg);
-      setJobs([]);
-      setApplications([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef({ jobs: 0, apps: 0, profile: 0 });
 
   useEffect(() => {
-    fetchAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
-  const { shortlisted, selected, total } = useMemo(
-    () => statusToCount(applications),
-    [applications]
+  const fetchJobsSection = useCallback(async () => {
+    const seq = ++requestSeqRef.current.jobs;
+    setJobsState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const pageData = await jobService.getJobs(LATEST_JOBS_PARAMS);
+      if (!mountedRef.current || requestSeqRef.current.jobs !== seq) return;
+      const content = Array.isArray(pageData?.content) ? pageData.content : [];
+      const totalElements =
+        typeof pageData?.totalElements === 'number' ? pageData.totalElements : content.length;
+      setJobsState({
+        loading: false,
+        error: '',
+        jobs: content,
+        totalElements,
+      });
+    } catch (err) {
+      if (!mountedRef.current || requestSeqRef.current.jobs !== seq || err?.status === 401) return;
+      setJobsState({
+        loading: false,
+        error: extractSectionError(err, 'Failed to load latest job opportunities.'),
+        jobs: [],
+        totalElements: null,
+      });
+    }
+  }, []);
+
+  const fetchApplicationsSection = useCallback(async () => {
+    const seq = ++requestSeqRef.current.apps;
+    setAppsState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const data = await applicationService.getMyApplications();
+      if (!mountedRef.current || requestSeqRef.current.apps !== seq) return;
+      const list = Array.isArray(data) ? data : data?.content ?? data?.items ?? [];
+      setAppsState({
+        loading: false,
+        error: '',
+        applications: list,
+      });
+    } catch (err) {
+      if (!mountedRef.current || requestSeqRef.current.apps !== seq || err?.status === 401) return;
+      setAppsState({
+        loading: false,
+        error: extractSectionError(err, 'Failed to load your applications.'),
+        applications: [],
+      });
+    }
+  }, []);
+
+  const fetchProfileSection = useCallback(async () => {
+    const seq = ++requestSeqRef.current.profile;
+    setProfileState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const profile = await studentProfileService.getStudentProfile();
+      if (!mountedRef.current || requestSeqRef.current.profile !== seq) return;
+      setProfileState({
+        loading: false,
+        error: '',
+        profile: profile ?? {},
+      });
+    } catch (err) {
+      if (!mountedRef.current || requestSeqRef.current.profile !== seq || err?.status === 401) return;
+      setProfileState({
+        loading: false,
+        error: extractSectionError(err, 'Failed to load student profile.'),
+        profile: null,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    Promise.allSettled([
+      fetchJobsSection(),
+      fetchApplicationsSection(),
+      fetchProfileSection(),
+    ]);
+  }, [fetchJobsSection, fetchApplicationsSection, fetchProfileSection]);
+
+  const handleApplyToJob = useCallback(
+    async (jobId) => {
+      if (!jobId || applyingJobId) return;
+      setApplyingJobId(jobId);
+      try {
+        await applicationService.applyToJob(jobId);
+        toast.success('Application submitted successfully!');
+        await fetchApplicationsSection();
+      } catch (err) {
+        if (err?.status !== 401) {
+          toast.error(extractSectionError(err, 'Could not submit application. Please try again.'));
+        }
+      } finally {
+        if (mountedRef.current) {
+          setApplyingJobId(null);
+        }
+      }
+    },
+    [applyingJobId, fetchApplicationsSection]
   );
 
-  const latestJobs = useMemo(() => (Array.isArray(jobs) ? jobs.slice(0, 5) : []), [jobs]);
-  const latestApplications = useMemo(
-    () => (Array.isArray(applications) ? applications.slice(0, 5) : []),
-    [applications]
+  const appMetrics = useMemo(
+    () => computeApplicationMetrics(appsState.applications),
+    [appsState.applications]
   );
 
-  const hasJobs = latestJobs.length > 0;
-  const hasApps = latestApplications.length > 0;
+  const profileCompletion = useMemo(
+    () => computeProfileCompletion(profileState.profile),
+    [profileState.profile]
+  );
 
-  const dashboardCards = [
+  const studentName = useMemo(() => {
+    const fromProfile = String(profileState.profile?.fullName ?? '').trim();
+    if (fromProfile) return fromProfile;
+    const fromUser = String(user?.fullName ?? '').trim();
+    if (fromUser) return fromUser;
+    const emailPrefix = String(profileState.profile?.email ?? user?.email ?? '')
+      .split('@')[0]
+      .trim();
+    return emailPrefix || 'Student';
+  }, [profileState.profile, user]);
+
+  const greeting = useMemo(() => getGreetingByHour(), []);
+  const formattedToday = useMemo(() => formatDisplayDate(), []);
+
+  const kpiCards = [
     {
       title: 'Available Jobs',
-      count: latestJobs.length,
-      icon: (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5 text-indigo-200">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M3 12h18" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M3 6h18" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M3 18h18" />
-        </svg>
-      ),
+      value: jobsState.error ? '—' : jobsState.totalElements ?? 0,
+      hint: jobsState.error ? 'Unavailable' : 'Active campus openings',
+      icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'text-[#2563EB] bg-[#EFF6FF] border-blue-100',
+      loading: jobsState.loading,
     },
     {
-      title: 'Total Applications',
-      count: total,
-      icon: (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5 text-emerald-200">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-        </svg>
-      ),
+      title: 'Applied Jobs',
+      value: appsState.error ? '—' : appMetrics.total,
+      hint: appsState.error ? 'Unavailable' : 'Total applications submitted',
+      icon: <Send className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'text-[#172554] bg-slate-100 border-slate-200',
+      loading: appsState.loading,
     },
     {
       title: 'Shortlisted',
-      count: shortlisted,
-      icon: (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5 text-emerald-200">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6l4 2" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-        </svg>
-      ),
+      value: appsState.error ? '—' : appMetrics.shortlisted,
+      hint: appsState.error ? 'Unavailable' : 'Advanced to screening',
+      icon: <Sparkles className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'text-[#2563EB] bg-[#EFF6FF] border-blue-100',
+      loading: appsState.loading,
     },
     {
       title: 'Selected',
-      count: selected,
-      icon: (
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-5 h-5 text-emerald-200">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 17l-5-5 1.4-1.4L12 14.2l8.6-8.6L22 7l-10 10Z" />
-        </svg>
-      ),
+      value: appsState.error ? '—' : appMetrics.selected,
+      hint: appsState.error ? 'Unavailable' : 'Offers & final selections',
+      icon: <Award className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'text-[#16A34A] bg-green-50 border-green-200',
+      loading: appsState.loading,
     },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 p-4 sm:p-6">
-      <div className="max-w-6xl mx-auto">
-        <header className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold">Student Dashboard</h1>
-          <p className="text-slate-300 mt-1">Track your job applications and career opportunities.</p>
-        </header>
+    <div className="space-y-6">
+      {/* Section A: Dashboard Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#64748B]">
+            <span className="inline-flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{formattedToday}</span>
+            </span>
+            {!profileState.loading && !profileState.error ? (
+              <Badge variant={profileCompletion.percentage >= 100 ? 'success' : 'information'}>
+                <FileCheck2 className="h-3 w-3" aria-hidden="true" />
+                <span>Profile {profileCompletion.percentage}% complete</span>
+              </Badge>
+            ) : null}
+          </div>
 
-        {loading ? (
-          <LoadingSkeleton count={8} />
-        ) : error ? (
-          <ErrorState
-            title="Error loading dashboard"
-            message={error}
-            loading={loading}
-            onRetry={fetchAll}
+          <h1 className="mt-2 break-words text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            {greeting}, {studentName}
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Here is an overview of your career journey and applications.
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => navigate('/jobs')}
+            className="min-h-[42px] w-full sm:w-auto"
+          >
+            <Briefcase className="h-4 w-4" aria-hidden="true" />
+            <span>Explore Jobs</span>
+          </Button>
+        </div>
+      </header>
+
+      {/* Section B: Overview Statistics */}
+      <section aria-label="Overview statistics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {kpiCards.map((card) =>
+          card.loading ? (
+            <div
+              key={card.title}
+              className="rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-8 w-16" />
+                  <Skeleton className="h-3 w-32" />
+                </div>
+                <Skeleton className="h-10 w-10 rounded-[10px]" />
+              </div>
+            </div>
+          ) : (
+            <StatCard
+              key={card.title}
+              title={card.title}
+              value={card.value}
+              hint={card.hint}
+              icon={card.icon}
+              iconClass={card.iconClass}
+            />
+          )
+        )}
+      </section>
+
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left / Primary Column */}
+        <div className="min-w-0 space-y-6 lg:col-span-8">
+          {/* Section C: Application Progress */}
+          <ApplicationProgressCard
+            metrics={appMetrics}
+            loading={appsState.loading}
+            error={appsState.error}
+            onRetry={fetchApplicationsSection}
+            onBrowseJobs={() => navigate('/jobs')}
           />
-        ) : null}
 
-        {!loading && !error ? (
-          <>
-            {/* Dashboard Cards */}
-            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-              {dashboardCards.map((c) => (
-                <div
-                  key={c.title}
-                  className="bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-5 hover:shadow-md transition-shadow"
-                  aria-label={c.title}
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm text-slate-300">{c.title}</div>
-                      <div className="text-2xl font-bold text-slate-50">{c.count}</div>
-                    </div>
-                    <div className="shrink-0">{c.icon}</div>
-                  </div>
-                </div>
-              ))}
-            </section>
+          {/* Section D: Latest Job Opportunities */}
+          <LatestOpportunitiesCard
+            jobs={jobsState.jobs}
+            appliedJobIds={appMetrics.appliedJobIds}
+            applyingJobId={applyingJobId}
+            loading={jobsState.loading}
+            error={jobsState.error}
+            onRetry={fetchJobsSection}
+            onViewJob={(jobId) => navigate(`/jobs/${jobId}`)}
+            onApplyJob={handleApplyToJob}
+          />
 
-            {/* Quick Actions + Lists */}
-            <section className="grid grid-cols-1 md:grid-cols-[1fr_1fr] gap-6">
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <h2 className="text-lg font-semibold text-slate-50">Recent Jobs</h2>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/jobs')}
-                    className="text-sm text-indigo-200 hover:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 rounded-md px-2 py-1"
-                    aria-label="Browse Jobs"
-                  >
-                    Browse Jobs
-                  </button>
-                </div>
+          {/* Section E: My Recent Applications */}
+          <RecentApplicationsCard
+            applications={appsState.applications}
+            loading={appsState.loading}
+            error={appsState.error}
+            onRetry={fetchApplicationsSection}
+            onViewJob={(jobId) => navigate(`/jobs/${jobId}`)}
+            onBrowseJobs={() => navigate('/jobs')}
+          />
+        </div>
 
-                {hasJobs ? (
-                  <div className="space-y-3">
-                    {latestJobs.map((job) => {
-                      const id = getJobId(job);
-                      const companyName = getJobCompany(job);
-                      const title = job?.title ?? '—';
-                      const location = job?.location ?? '—';
-                      const experience = job?.experience ?? '—';
-                      const salaryText = getJobSalaryText(job);
+        {/* Right / Secondary Column */}
+        <aside className="min-w-0 space-y-6 lg:col-span-4">
+          {/* Section F: Student Profile Completion */}
+          <ProfileCompletionCard
+            profile={profileState.profile}
+            loading={profileState.loading}
+            error={profileState.error}
+            onRetry={fetchProfileSection}
+            onEditProfile={() => navigate('/profile')}
+            onUploadResume={() => navigate('/profile/resume')}
+          />
 
-                      return (
-                        <article
-                          key={id ?? title}
-                          className="bg-slate-950/60 border border-slate-800 rounded-lg p-4"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <h3 className="font-semibold text-slate-50 truncate">{title}</h3>
-                              <div className="mt-1 text-sm text-slate-300">{companyName}</div>
-                              <div className="mt-2 text-sm text-slate-300">
-                                <div>
-                                  <span className="text-slate-400">Location:</span> {location}
-                                </div>
-                                <div>
-                                  <span className="text-slate-400">Experience:</span> {experience}
-                                </div>
-                                <div>
-                                  <span className="text-slate-400">Salary:</span> {salaryText}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="mt-4">
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/jobs/${id}`)}
-                              className="w-full rounded-lg px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                              aria-label="View Job"
-                              disabled={!id}
-                            >
-                              View Details
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <EmptyState title="No Jobs Available" message="Check back later for new opportunities." />
-                )}
-              </div>
-
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <h2 className="text-lg font-semibold text-slate-50">Recent Applications</h2>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/applications')}
-                    className="text-sm text-indigo-200 hover:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 rounded-md px-2 py-1"
-                    aria-label="My Applications"
-                  >
-                    My Applications
-                  </button>
-                </div>
-
-                {hasApps ? (
-<div className="space-y-3">
-                    {latestApplications.map((app) => {
-                      const normalized = normalizeApplication(app);
-                      const id = normalized.jobId;
-                      const title = normalized.title;
-                      const companyName = normalized.companyName;
-                      const location = normalized.location;
-                      const experience = normalized.experience;
-                      const salaryText = getJobSalaryText({
-                        salaryMin: normalized.salaryMin,
-                        salaryMax: normalized.salaryMax,
-                      });
-                      const appliedDate = normalized.appliedAt;
-                      const applicationStatus = normalized.status;
-                      const badgeClass = statusToBadgeClass(applicationStatus);
-
-                      return (
-                        <article
-                          key={normalized.id ?? `${id}-${title}-${applicationStatus}`}
-                          className="bg-slate-950/60 border border-slate-800 rounded-lg p-4"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <h3 className="font-semibold text-slate-50 truncate">{title}</h3>
-                              <div className="mt-1 text-sm text-slate-300">{companyName}</div>
-                              <div className="mt-2 text-sm text-slate-300">
-                                <div>
-                                  <span className="text-slate-400">Applied:</span> {formatDate(appliedDate)}
-                                </div>
-                                <div>
-                                  <span className="text-slate-400">Location:</span> {location}
-                                </div>
-                                <div>
-                                  <span className="text-slate-400">Experience:</span> {experience}
-                                </div>
-                                <div>
-                                  <span className="text-slate-400">Salary:</span> {salaryText}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="shrink-0">
-                              <span
-                                className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${badgeClass}`}
-                                aria-label={`Status: ${applicationStatus}`}
-                              >
-                                {String(applicationStatus).toUpperCase() || 'PENDING'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="mt-4">
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/jobs/${id}`)}
-                              className="w-full rounded-lg px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                              aria-label="View Job"
-                              disabled={!id}
-                            >
-                              View Job
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <EmptyState
-                    title="No Applications Yet"
-                    message="You haven't applied for any jobs yet."
-                    actionLabel="Browse Jobs"
-                    onAction={() => navigate('/jobs')}
-                  />
-                )}
-              </div>
-            </section>
-          </>
-        ) : null}
+          {/* Section G: Quick Actions */}
+          <QuickActionsCard />
+        </aside>
       </div>
     </div>
   );
 };
 
 export default React.memo(StudentDashboard);
-

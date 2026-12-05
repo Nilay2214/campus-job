@@ -1,11 +1,53 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
 
 const AuthContext = createContext(null);
 
+const SESSION_EXPIRED_MESSAGE =
+  'Your session has expired or is no longer valid. Please sign in again.';
+
+const isTokenStructurallyValid = (rawToken) => {
+  if (!rawToken || typeof rawToken !== 'string') return false;
+  const parts = rawToken.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return false;
+    }
+    return Boolean(payload?.sub);
+  } catch {
+    return false;
+  }
+};
+
+const clearStoredAuth = () => {
+  try {
+    localStorage.removeItem('token');
+    localStorage.removeItem('role');
+    localStorage.removeItem('user');
+  } catch {
+    // storage unavailable
+  }
+};
+
 export const AuthProvider = ({ children }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
   const [token, setToken] = useState(() => {
     try {
-      return localStorage.getItem('token') || null;
+      const savedToken = localStorage.getItem('token');
+      if (savedToken && isTokenStructurallyValid(savedToken)) {
+        return savedToken;
+      }
+      if (savedToken) {
+        clearStoredAuth();
+      }
+      return null;
     } catch {
       return null;
     }
@@ -13,6 +55,10 @@ export const AuthProvider = ({ children }) => {
 
   const [role, setRole] = useState(() => {
     try {
+      const savedToken = localStorage.getItem('token');
+      if (!savedToken || !isTokenStructurallyValid(savedToken)) {
+        return null;
+      }
       return localStorage.getItem('role') || null;
     } catch {
       return null;
@@ -21,6 +67,10 @@ export const AuthProvider = ({ children }) => {
 
   const [user, setUser] = useState(() => {
     try {
+      const savedToken = localStorage.getItem('token');
+      if (!savedToken || !isTokenStructurallyValid(savedToken)) {
+        return null;
+      }
       const savedUser = localStorage.getItem('user');
       return savedUser ? JSON.parse(savedUser) : null;
     } catch {
@@ -29,6 +79,9 @@ export const AuthProvider = ({ children }) => {
   });
 
   const login = useCallback((newToken, newRole, newUser = null) => {
+    if (!newToken || !newRole) {
+      return;
+    }
     try {
       localStorage.setItem('token', newToken);
       localStorage.setItem('role', newRole);
@@ -46,26 +99,31 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(() => {
-    try {
-      localStorage.removeItem('token');
-      localStorage.removeItem('role');
-      localStorage.removeItem('user');
-    } catch {
-      // storage unavailable
-    }
+    clearStoredAuth();
     setToken(null);
     setRole(null);
     setUser(null);
   }, []);
 
   useEffect(() => {
-    const handleUnauthorized = () => {
+    const handleUnauthorized = (event) => {
       logout();
+      const message = event?.detail?.message || SESSION_EXPIRED_MESSAGE;
+      toast.info(message, { toastId: 'session-expired' });
+      if (location.pathname !== '/login') {
+        navigate('/login', { replace: true });
+      }
     };
 
     const handleStorageChange = (e) => {
       if (e.key === 'token' || e.key === 'role' || e.key === 'user') {
         const storedToken = localStorage.getItem('token');
+        if (!storedToken || !isTokenStructurallyValid(storedToken)) {
+          setToken(null);
+          setRole(null);
+          setUser(null);
+          return;
+        }
         const storedRole = localStorage.getItem('role');
         const storedUser = localStorage.getItem('user');
         setToken(storedToken);
@@ -85,16 +143,19 @@ export const AuthProvider = ({ children }) => {
       window.removeEventListener('auth:unauthorized', handleUnauthorized);
       window.removeEventListener('storage', handleStorageChange);
     };
-  }, [logout]);
+  }, [logout, navigate, location.pathname]);
 
-  const value = {
-    token,
-    role,
-    user,
-    isAuthenticated: Boolean(token),
-    login,
-    logout,
-  };
+  const value = useMemo(
+    () => ({
+      token,
+      role,
+      user,
+      isAuthenticated: Boolean(token),
+      login,
+      logout,
+    }),
+    [token, role, user, login, logout]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

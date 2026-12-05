@@ -17,6 +17,8 @@ import java.util.function.Function;
 @Component
 public class JwtUtil {
 
+    public static final String TOKEN_VERSION_CLAIM = "tokenVersion";
+
     @Value("${app.jwt.secret}")
     private String secret;
 
@@ -24,7 +26,15 @@ public class JwtUtil {
     private long jwtExpirationMs;
 
     public String generateToken(UserDetails userDetails) {
+        int version = (userDetails instanceof AppUserDetails appUser)
+                ? appUser.getTokenVersion()
+                : 0;
+        return generateToken(userDetails, version);
+    }
+
+    public String generateToken(UserDetails userDetails, int tokenVersion) {
         Map<String, Object> claims = new HashMap<>();
+        claims.put(TOKEN_VERSION_CLAIM, Math.max(0, tokenVersion));
         return createToken(claims, userDetails.getUsername());
     }
 
@@ -39,8 +49,33 @@ public class JwtUtil {
     }
 
     public Boolean validateToken(String token, UserDetails userDetails) {
+        if (userDetails == null || !userDetails.isEnabled()
+                || !userDetails.isAccountNonLocked()
+                || !userDetails.isAccountNonExpired()
+                || !userDetails.isCredentialsNonExpired()) {
+            return false;
+        }
         final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
+        if (username == null || !username.equalsIgnoreCase(userDetails.getUsername()) || isTokenExpired(token)) {
+            return false;
+        }
+        Integer tokenVersion = extractTokenVersion(token);
+        if (tokenVersion == null || tokenVersion < 0) {
+            return false;
+        }
+        if (userDetails instanceof AppUserDetails appUser) {
+            return tokenVersion.equals(appUser.getTokenVersion());
+        }
+        return true;
+    }
+
+    public Integer extractTokenVersion(String token) {
+        Object raw = extractClaim(token, claims -> claims.get(TOKEN_VERSION_CLAIM));
+        if (raw instanceof Number number) {
+            int val = number.intValue();
+            return val >= 0 ? val : null;
+        }
+        return null;
     }
 
     public String extractUsername(String token) {

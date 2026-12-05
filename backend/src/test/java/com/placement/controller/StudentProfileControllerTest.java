@@ -5,8 +5,8 @@ import com.placement.config.CustomUserDetailsService;
 import com.placement.config.JwtAuthenticationFilter;
 import com.placement.config.JwtUtil;
 import com.placement.config.SecurityConfig;
+import com.placement.dto.StudentProfileDTO;
 import com.placement.dto.StudentProfileRequest;
-import com.placement.entity.StudentProfile;
 import com.placement.exception.GlobalExceptionHandler;
 import com.placement.service.StudentService;
 import jakarta.servlet.FilterChain;
@@ -72,13 +72,17 @@ class StudentProfileControllerTest {
 
 @Test
     @WithMockUser(roles = "STUDENT")
-    @DisplayName("POST /api/students/profile returns 200 with saved profile for STUDENT")
+    @DisplayName("POST /api/students/profile returns 200 with saved profile DTO for STUDENT")
     void saveProfile_whenStudent_returnsProfile() throws Exception {
         StudentProfileRequest req = new StudentProfileRequest();
-        // keep payload minimal; controller delegates to service.
+        req.setFullName("Alice Student");
+        req.setPhone("9876543210");
+        req.setCgpa("8.5");
 
-        StudentProfile profile = StudentProfile.builder()
+        StudentProfileDTO profile = StudentProfileDTO.builder()
                 .id(1L)
+                .email("student@example.com")
+                .fullName("Alice Student")
                 .build();
 
         Mockito.when(studentService.saveOrUpdateProfile(any(StudentProfileRequest.class))).thenReturn(profile);
@@ -88,10 +92,29 @@ class StudentProfileControllerTest {
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.id", is(1)));
+                .andExpect(jsonPath("$.id", is(1)))
+                .andExpect(jsonPath("$.email", is("student@example.com")));
 
         Mockito.verify(studentService).saveOrUpdateProfile(any(StudentProfileRequest.class));
         Mockito.verifyNoMoreInteractions(studentService);
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    @DisplayName("POST /api/students/profile rejects invalid Bean Validation fields with 400")
+    void saveProfile_whenInvalidFields_returns400() throws Exception {
+        String invalidPayload = "{\"fullName\":\"\",\"phone\":\"123\",\"cgpa\":\"12.5\",\"graduationYear\":\"99\"}";
+
+        mockMvc.perform(post("/api/students/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fullName").exists())
+                .andExpect(jsonPath("$.phone").exists())
+                .andExpect(jsonPath("$.cgpa").exists())
+                .andExpect(jsonPath("$.graduationYear").exists());
+
+        Mockito.verifyNoInteractions(studentService);
     }
 
 @Test
@@ -99,6 +122,7 @@ class StudentProfileControllerTest {
     @DisplayName("POST /api/students/profile delegates service and preserves IllegalArgumentException mapping to 400")
     void saveProfile_whenServiceThrowsIllegalArgument_mapsTo400() throws Exception {
         StudentProfileRequest req = new StudentProfileRequest();
+        req.setFullName("Valid Name");
 
         Mockito.when(studentService.saveOrUpdateProfile(any(StudentProfileRequest.class)))
                 .thenThrow(new IllegalArgumentException("Invalid profile"));
@@ -116,10 +140,11 @@ class StudentProfileControllerTest {
 
 @Test
     @WithMockUser(roles = "STUDENT")
-    @DisplayName("GET /api/students/profile returns 200 and profile")
+    @DisplayName("GET /api/students/profile returns 200 and profile DTO")
     void getProfile_returnsProfile() throws Exception {
-        StudentProfile profile = StudentProfile.builder()
+        StudentProfileDTO profile = StudentProfileDTO.builder()
                 .id(7L)
+                .email("student@example.com")
                 .build();
 
         Mockito.when(studentService.getProfile()).thenReturn(profile);
@@ -127,7 +152,8 @@ class StudentProfileControllerTest {
         mockMvc.perform(get("/api/students/profile"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.id", is(7)));
+                .andExpect(jsonPath("$.id", is(7)))
+                .andExpect(jsonPath("$.email", is("student@example.com")));
 
         Mockito.verify(studentService).getProfile();
         Mockito.verifyNoMoreInteractions(studentService);

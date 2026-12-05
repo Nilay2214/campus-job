@@ -1,6 +1,24 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import api from "../../api/api";
-import { deleteResume } from '../../services/resumeService';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Download,
+  FileCheck2,
+  FileText,
+  FileUp,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import api from '../../api/api';
+import { deleteResume, getResumeBlobUrl } from '../../services/resumeService';
+import { getStudentProfile } from '../../services/studentProfileService';
+import Alert from '../../components/ui/Alert';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import Skeleton from '../../components/ui/Skeleton';
+import { extractSectionError } from '../../utils/studentDashboardUtils';
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_MIME = ['application/pdf'];
@@ -16,63 +34,72 @@ const formatBytes = (bytes) => {
 
 const ResumeUpload = () => {
   const fileInputRef = useRef(null);
+  const mountedRef = useRef(true);
 
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [validationError, setValidationError] = useState('');
-
-const [uploading, setUploading] = useState(false);
-  const [successMessage, setSuccessMessage] = useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileId, setProfileId] = useState(null);
   const [hasResume, setHasResume] = useState(false);
 
-  const canUpload = useMemo(() => {
-    return Boolean(selectedFile) && !validationError && !uploading && !deleting;
-  }, [selectedFile, validationError, uploading, deleting]);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [validationError, setValidationError] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
 
-  // Detect whether the student already has a stored resume so the Delete action
-  // is available even before a new file is selected.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await api.get('/api/students/profile');
-        const resumeUrl = res?.data?.resumeUrl;
-        if (!cancelled) setHasResume(Boolean(resumeUrl && String(resumeUrl).trim()));
-      } catch {
-        if (!cancelled) setHasResume(false);
-      }
-    })();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
 
+  const canUpload = useMemo(
+    () => Boolean(selectedFile) && !validationError && !uploading && !deleting,
+    [selectedFile, validationError, uploading, deleting]
+  );
+
+  const loadResumeStatus = useCallback(async () => {
+    setProfileLoading(true);
+    try {
+      const profile = await getStudentProfile();
+      if (!mountedRef.current) return;
+      setProfileId(profile?.id ?? null);
+      setHasResume(Boolean(profile?.resumeUrl && String(profile.resumeUrl).trim()));
+    } catch {
+      if (!mountedRef.current) return;
+      setHasResume(false);
+    } finally {
+      if (mountedRef.current) {
+        setProfileLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    loadResumeStatus();
+  }, [loadResumeStatus]);
+
   const validateFile = (file) => {
     if (!file) return '';
-
     if (file.type && !ALLOWED_MIME.includes(file.type)) {
       return 'Only PDF files are allowed.';
     }
-
-    // Fallback for cases where type may be missing/incorrect.
     if (file.name && !file.name.toLowerCase().endsWith('.pdf')) {
       return 'Only PDF files are allowed.';
     }
-
     if (file.size > MAX_BYTES) {
       return 'File size must be 5 MB or less.';
     }
-
     return '';
   };
 
   const setFileFromInput = (file) => {
     setValidationError('');
     setSuccessMessage('');
-
     const err = validateFile(file);
     setValidationError(err);
-
     setSelectedFile(err ? null : file);
   };
 
@@ -83,26 +110,30 @@ const [uploading, setUploading] = useState(false);
   const onFileChange = (e) => {
     const file = e?.target?.files?.[0] ?? null;
     setFileFromInput(file);
-
-    // Allow re-uploading the same file.
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const onDrop = (e) => {
     e.preventDefault();
+    setIsDragging(false);
     const file = e?.dataTransfer?.files?.[0] ?? null;
     setFileFromInput(file);
   };
 
   const onDragOver = (e) => {
     e.preventDefault();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const onDragLeave = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
   };
 
   const onRemove = () => {
     setSelectedFile(null);
     setValidationError('');
     setSuccessMessage('');
-
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -123,19 +154,45 @@ const [uploading, setUploading] = useState(false);
         },
       });
 
-const msg = res?.data?.message || 'Resume uploaded successfully.';
+      const msg = res?.data?.message || 'Resume uploaded successfully.';
+      if (!mountedRef.current) return;
       setSuccessMessage(msg);
       setHasResume(true);
+      setSelectedFile(null);
+      await loadResumeStatus();
     } catch (e) {
-      setValidationError(e?.message || 'Failed to upload resume');
+      if (!mountedRef.current || e?.status === 401) return;
+      setValidationError(extractSectionError(e, 'Failed to upload resume'));
     } finally {
-      setUploading(false);
+      if (mountedRef.current) {
+        setUploading(false);
+      }
+    }
+  };
+
+  const onViewResume = async () => {
+    if (!profileId || downloading) return;
+    setDownloading(true);
+    setValidationError('');
+    try {
+      const blobUrl = await getResumeBlobUrl(profileId);
+      if (!blobUrl) {
+        setValidationError('Unable to open your current resume. Please try uploading again.');
+        return;
+      }
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch {
+      setValidationError('Failed to download resume.');
+    } finally {
+      if (mountedRef.current) {
+        setDownloading(false);
+      }
     }
   };
 
   const onDelete = async () => {
     if (deleting) return;
-
     const confirmed = window.confirm(
       'Are you sure you want to delete your resume? This cannot be undone.'
     );
@@ -147,58 +204,133 @@ const msg = res?.data?.message || 'Resume uploaded successfully.';
 
     try {
       await deleteResume();
+      if (!mountedRef.current) return;
       setSuccessMessage('Resume deleted successfully.');
       setHasResume(false);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to delete resume';
-      setValidationError(msg);
+      if (!mountedRef.current || e?.status === 401) return;
+      setValidationError(extractSectionError(e, 'Failed to delete resume'));
     } finally {
-      setDeleting(false);
+      if (mountedRef.current) {
+        setDeleting(false);
+      }
     }
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-50">Resume Upload</h2>
-          <p className="mt-1 text-sm text-slate-300">Upload a PDF resume (max 5 MB).</p>
+    <div className="mx-auto max-w-3xl space-y-6">
+      {/* Page Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+              <FileUp className="h-4 w-4" aria-hidden="true" />
+            </span>
+            {!profileLoading ? (
+              <Badge variant={hasResume ? 'success' : 'warning'}>
+                <FileCheck2 className="h-3 w-3" aria-hidden="true" />
+                <span>{hasResume ? 'Resume on File' : 'No Resume Uploaded'}</span>
+              </Badge>
+            ) : null}
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            Resume Upload
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Upload a PDF resume (max 5 MB) for recruiters reviewing your applications.
+          </p>
         </div>
-      </div>
 
-      <div
-        className="mt-4"
-        onDrop={onDrop}
-        onDragOver={onDragOver}
-        role="group"
-        aria-label="Resume file upload"
-      >
-        <div className="w-full">
+        <Link
+          to="/profile"
+          className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] sm:w-auto"
+        >
+          <ArrowLeft className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+          <span>Back to Profile</span>
+        </Link>
+      </header>
+
+      {/* Current Resume Status */}
+      {profileLoading ? (
+        <Skeleton className="h-20 w-full rounded-[12px]" />
+      ) : hasResume ? (
+        <Card className="p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-green-200 bg-green-50 text-[#16A34A]">
+                <FileText className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-[#0F172A]">Active Resume Stored</h2>
+                <p className="mt-0.5 text-xs text-[#64748B]">
+                  Your current PDF resume is attached to your profile. Upload a new PDF below to
+                  replace it.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {profileId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={downloading}
+                  disabled={downloading || uploading || deleting}
+                  onClick={onViewResume}
+                >
+                  {!downloading ? <Download className="h-4 w-4" aria-hidden="true" /> : null}
+                  <span>{downloading ? 'Opening...' : 'View Resume'}</span>
+                </Button>
+              ) : null}
+
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                loading={deleting}
+                disabled={deleting || uploading}
+                onClick={onDelete}
+              >
+                {!deleting ? <Trash2 className="h-4 w-4" aria-hidden="true" /> : null}
+                <span>{deleting ? 'Deleting...' : 'Delete Resume'}</span>
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
+      {/* Upload Dropzone Card */}
+      <Card className="p-5 sm:p-6">
+        <div
+          onDrop={onDrop}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          role="group"
+          aria-label="Resume file upload"
+        >
           <button
             type="button"
             onClick={onBrowse}
-            className="w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-5 text-left hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            disabled={uploading || deleting}
             aria-label="Browse PDF resume"
+            className={`w-full rounded-[12px] border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 disabled:cursor-not-allowed disabled:opacity-60 ${
+              isDragging
+                ? 'border-[#2563EB] bg-[#EFF6FF]'
+                : 'border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#2563EB]/60 hover:bg-[#EFF6FF]/40'
+            }`}
           >
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-slate-50">Drag & drop your PDF here</div>
-                <div className="mt-1 text-xs text-slate-400">Or browse to select a file</div>
-              </div>
-              <div className="shrink-0 text-indigo-200" aria-hidden="true">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="w-6 h-6">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 16V4" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 9l5-5 5 5" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 20h14" />
-                </svg>
-              </div>
+            <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-[12px] border border-blue-100 bg-white text-[#2563EB] shadow-sm">
+              <Upload className="h-5 w-5" aria-hidden="true" />
             </div>
+            <p className="mt-4 text-sm font-semibold text-[#0F172A]">
+              Drag &amp; drop your PDF here, or click to browse
+            </p>
+            <p className="mt-1 text-xs text-[#64748B]">
+              PDF format only &middot; Maximum file size 5 MB
+            </p>
           </button>
 
           <input
@@ -211,93 +343,64 @@ const msg = res?.data?.message || 'Resume uploaded successfully.';
             tabIndex={-1}
           />
 
-          <div className="mt-4 grid gap-3">
+          <div className="mt-4 space-y-3">
             {selectedFile ? (
-              <div className="bg-slate-950 border border-slate-800 rounded-lg p-4">
-                <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-3 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+                    <FileText className="h-4 w-4" aria-hidden="true" />
+                  </span>
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-50 truncate">
-                      Selected: {selectedFile?.name}
-                    </div>
-                    <div className="mt-1 text-xs text-slate-300">Size: {formatBytes(selectedFile?.size)}</div>
+                    <p className="truncate text-sm font-semibold text-[#0F172A]">
+                      {selectedFile.name}
+                    </p>
+                    <p className="text-xs text-[#64748B]">Size: {formatBytes(selectedFile.size)}</p>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={onRemove}
-                    className="rounded-lg px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
-                    aria-label="Remove resume"
-                    disabled={uploading}
-                    aria-disabled={uploading}
-                  >
-                    Remove Resume
-                  </button>
                 </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onRemove}
+                  disabled={uploading}
+                  aria-label="Remove resume"
+                  className="shrink-0"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  <span>Remove</span>
+                </Button>
               </div>
             ) : null}
 
-            {validationError ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="bg-red-950/40 border border-red-900 text-red-100 rounded-lg p-4"
-              >
-                {validationError}
-              </div>
-            ) : null}
+            {validationError ? <Alert variant="danger">{validationError}</Alert> : null}
 
             {uploading ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="bg-slate-950 border border-slate-800 text-slate-200 rounded-lg p-4"
-                aria-busy="true"
-              >
+              <Alert variant="information" aria-busy="true">
                 Uploading resume...
-              </div>
+              </Alert>
             ) : null}
 
-            {successMessage ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="bg-emerald-950/40 border border-emerald-900 text-emerald-100 rounded-lg p-4"
-              >
-                {successMessage}
-              </div>
-            ) : null}
+            {successMessage ? <Alert variant="success">{successMessage}</Alert> : null}
           </div>
 
-<div className="mt-4 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-end">
-            <button
+          <div className="mt-5 flex flex-col gap-3 border-t border-[#E2E8F0] pt-4 sm:flex-row sm:items-center sm:justify-end">
+            <Button
               type="button"
-              onClick={onUpload}
+              variant="primary"
+              loading={uploading}
               disabled={!canUpload}
-              aria-disabled={!canUpload}
-              aria-busy={uploading}
-              className="rounded-lg px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              onClick={onUpload}
+              className="min-h-[42px] w-full sm:w-auto"
             >
-              {uploading ? 'Uploading...' : 'Upload Resume'}
-            </button>
-
-            {hasResume ? (
-              <button
-                type="button"
-                onClick={onDelete}
-                disabled={deleting || uploading}
-                aria-disabled={deleting || uploading}
-                aria-busy={deleting}
-                className="rounded-lg px-4 py-2 bg-red-900/40 hover:bg-red-900/50 text-red-100 font-medium disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-red-300"
-              >
-                {deleting ? 'Deleting...' : 'Delete Resume'}
-              </button>
-            ) : null}
+              {!uploading ? <FileUp className="h-4 w-4" aria-hidden="true" /> : null}
+              <span>{uploading ? 'Uploading...' : 'Upload Resume'}</span>
+            </Button>
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 };
 
 export default React.memo(ResumeUpload);
-

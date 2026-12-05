@@ -8,6 +8,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -44,28 +45,28 @@ public class FirebaseTokenVerifier {
             throw new BadCredentialsException("Firebase ID token is missing or empty");
         }
 
+        if (configuredProjectId == null || configuredProjectId.isBlank()) {
+            log.error("Firebase verification rejected: FIREBASE_PROJECT_ID is not configured");
+            throw new BadCredentialsException("Firebase authentication is not configured");
+        }
+        String expectedProjectId = configuredProjectId.trim();
+
         try {
             Jwt jwt = getDecoder().decode(idToken.trim());
 
+            Instant expiresAt = jwt.getExpiresAt();
+            if (expiresAt == null || !expiresAt.isAfter(Instant.now())) {
+                throw new BadCredentialsException("Firebase ID token has expired");
+            }
+
             String issuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : "";
-            if (!issuer.startsWith(ISSUER_PREFIX)) {
-                throw new BadCredentialsException("Invalid Firebase token issuer: " + issuer);
+            if (!issuer.equals(ISSUER_PREFIX + expectedProjectId)) {
+                throw new BadCredentialsException("Invalid or unexpected Firebase token issuer");
             }
 
-            String tokenProjectId = issuer.substring(ISSUER_PREFIX.length());
-            if (tokenProjectId.isBlank()) {
-                throw new BadCredentialsException("Invalid project ID in Firebase token issuer");
-            }
-
-            // If a specific project ID is configured in backend environment, enforce exact match
-            if (configuredProjectId != null && !configuredProjectId.isBlank()) {
-                if (!configuredProjectId.trim().equals(tokenProjectId)) {
-                    throw new BadCredentialsException("Token was issued for unexpected project: " + tokenProjectId);
-                }
-                List<String> audience = jwt.getAudience();
-                if (audience == null || !audience.contains(configuredProjectId.trim())) {
-                    throw new BadCredentialsException("Token audience does not match configured Firebase project");
-                }
+            List<String> audience = jwt.getAudience();
+            if (audience == null || !audience.contains(expectedProjectId)) {
+                throw new BadCredentialsException("Token audience does not match configured Firebase project");
             }
 
             String uid = jwt.getSubject();
@@ -79,9 +80,13 @@ public class FirebaseTokenVerifier {
             }
 
             Boolean emailVerified = jwt.getClaimAsBoolean("email_verified");
+            if (!Boolean.TRUE.equals(emailVerified)) {
+                throw new BadCredentialsException("Firebase account email is not verified");
+            }
+
             String name = jwt.getClaimAsString("name");
 
-            return new FirebaseUserData(uid, email.trim().toLowerCase(), name != null ? name.trim() : null, Boolean.TRUE.equals(emailVerified));
+            return new FirebaseUserData(uid, email.trim().toLowerCase(), name != null ? name.trim() : null, true);
         } catch (BadCredentialsException ex) {
             throw ex;
         } catch (Exception ex) {

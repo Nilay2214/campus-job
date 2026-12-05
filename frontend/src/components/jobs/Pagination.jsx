@@ -53,9 +53,11 @@ const Pagination = ({
   pageSize,
   totalElements,
   loading = false,
+  variant = 'dark',
   onPageChange,
   onPageSizeChange,
 }) => {
+  const isLight = variant === 'light';
   const cp = Number.isFinite(currentPage) ? currentPage : 0; // expected 0-index
   const tp = Number.isFinite(totalPages) ? totalPages : 0;
 
@@ -71,16 +73,24 @@ const Pagination = ({
   return (
     <nav
       aria-label="Pagination"
-      className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+      className={`mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+        isLight
+          ? 'rounded-[12px] border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]'
+          : ''
+      }`}
     >
       {/* Page size */}
       <div className="flex items-center gap-2">
-        <span className="text-sm text-slate-300">Page Size</span>
+        <span className={`text-sm ${isLight ? 'text-[#64748B]' : 'text-slate-300'}`}>Page Size</span>
         <select
           value={pageSize ?? 10}
           onChange={(e) => onPageSizeChange?.(Number(e?.target?.value))}
           disabled={loading}
-          className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
+          className={`rounded-[10px] border px-3 py-1.5 text-sm focus:outline-none focus:ring-2 disabled:opacity-60 ${
+            isLight
+              ? 'border-[#E2E8F0] bg-white text-[#0F172A] focus:border-[#2563EB] focus:ring-[#2563EB]/20'
+              : 'rounded-lg bg-slate-950 border-slate-800 text-slate-100 focus:ring-indigo-500'
+          }`}
           aria-label="Page size"
         >
           {pageSizeOptions.map((n) => (
@@ -92,41 +102,55 @@ const Pagination = ({
       </div>
 
       {/* Page info */}
-      <div className="text-sm text-slate-400">
+      <div className={`text-sm ${isLight ? 'text-[#64748B]' : 'text-slate-400'}`}>
         {totalElements != null ? (
           <span>
-            Total Records: <span className="text-slate-300">{totalElements}</span>
+            Total Records:{' '}
+            <span className={`font-medium ${isLight ? 'text-[#0F172A]' : 'text-slate-300'}`}>
+              {totalElements}
+            </span>
           </span>
         ) : null}
         {totalPages > 0 ? (
           <span>
-            {' '}• Page <span className="text-slate-300 font-semibold">{pageLabel}</span>
+            {' '}
+            &middot; Page{' '}
+            <span className={`font-semibold ${isLight ? 'text-[#0F172A]' : 'text-slate-300'}`}>
+              {pageLabel}
+            </span>
           </span>
         ) : null}
       </div>
 
       {/* Controls */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => onPageChange?.(cp - 1)}
           disabled={isFirst || loading}
           aria-label="Previous page"
-          className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-slate-500"
+          className={`px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 ${
+            isLight
+              ? 'rounded-[10px] border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] focus:ring-[#2563EB]/30'
+              : 'rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 focus:ring-slate-500'
+          }`}
         >
           Previous
         </button>
 
         {/* Page numbers (scrollable on mobile) */}
         <div
-          className="flex items-center gap-2 overflow-x-auto max-w-[240px] sm:max-w-none"
+          className="flex items-center gap-1.5 overflow-x-auto max-w-[220px] sm:max-w-none"
           role="navigation"
           aria-label="Page numbers"
         >
           {pages.map((p, idx) => {
             if (p === '…') {
               return (
-                <span key={`ellipsis-${idx}`} className="text-slate-500 px-1">
+                <span
+                  key={`ellipsis-${idx}`}
+                  className={`px-1 ${isLight ? 'text-[#64748B]' : 'text-slate-500'}`}
+                >
                   …
                 </span>
               );
@@ -143,10 +167,14 @@ const Pagination = ({
                 aria-label={`Page ${p}`}
                 aria-current={isActive ? 'page' : undefined}
                 disabled={loading}
-                className={`px-3 py-2 rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-60 ${
-                  isActive
-                    ? 'bg-indigo-600 border-indigo-500 text-white'
-                    : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                className={`px-3 py-1.5 text-sm font-medium border transition-colors focus:outline-none focus:ring-2 disabled:opacity-60 ${
+                  isLight
+                    ? isActive
+                      ? 'rounded-[10px] bg-[#2563EB] border-[#2563EB] text-white focus:ring-[#2563EB]/30'
+                      : 'rounded-[10px] bg-white border-[#E2E8F0] text-[#0F172A] hover:bg-[#F8FAFC] focus:ring-[#2563EB]/30'
+                    : isActive
+                    ? 'rounded-lg bg-indigo-600 border-indigo-500 text-white focus:ring-indigo-400'
+                    : 'rounded-lg bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800 focus:ring-indigo-400'
                 }`}
               >
                 {p}
@@ -160,7 +188,11 @@ const Pagination = ({
           onClick={() => onPageChange?.(cp + 1)}
           disabled={isLast || loading}
           aria-label="Next page"
-          className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-slate-500"
+          className={`px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 ${
+            isLight
+              ? 'rounded-[10px] border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] focus:ring-[#2563EB]/30'
+              : 'rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 focus:ring-slate-500'
+          }`}
         >
           Next
         </button>

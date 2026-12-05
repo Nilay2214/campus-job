@@ -2,34 +2,50 @@ import React from 'react';
 
 const variants = {
   primary:
-    'bg-gradient-to-r from-indigo-500 to-violet-600 text-white hover:opacity-90 shadow-lg shadow-indigo-500/25',
-  secondary: 'bg-slate-800 text-slate-100 hover:bg-slate-700 border border-slate-700',
-  outline: 'bg-transparent text-slate-200 border border-slate-700 hover:bg-slate-800',
-  ghost: 'bg-transparent text-slate-300 hover:bg-slate-800',
-  danger: 'bg-red-500/15 text-red-200 hover:bg-red-500/25 border border-red-500/30',
-  success: 'bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 border border-emerald-500/30',
+    'bg-[#2563EB] text-white hover:bg-[#1D4ED8] border border-transparent shadow-[0_1px_2px_rgba(15,23,42,0.06)]',
+  secondary:
+    'bg-[#EFF6FF] text-[#172554] hover:bg-blue-100 border border-blue-200',
+  outline:
+    'bg-white text-[#0F172A] border border-[#E2E8F0] hover:bg-[#F8FAFC] hover:border-slate-300',
+  ghost:
+    'bg-transparent text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A] border border-transparent',
+  danger:
+    'bg-[#DC2626] text-white hover:bg-red-700 border border-transparent shadow-[0_1px_2px_rgba(15,23,42,0.06)]',
+  success:
+    'bg-[#16A34A] text-white hover:bg-green-700 border border-transparent shadow-[0_1px_2px_rgba(15,23,42,0.06)]',
 };
 
 const sizes = {
   sm: 'px-3 py-1.5 text-xs',
   md: 'px-4 py-2 text-sm',
-  lg: 'px-6 py-3 text-base',
+  lg: 'px-5 py-2.5 text-sm sm:text-base',
 };
 
 const Button = React.forwardRef(
-  ({ variant = 'primary', size = 'md', className = '', loading, children, ...props }, ref) => (
-    <button
-      ref={ref}
-      className={`inline-flex items-center justify-center gap-2 rounded-xl font-medium transition focus:outline-none focus:ring-2 focus:ring-indigo-500/40 disabled:opacity-60 disabled:cursor-not-allowed ${variants[variant]} ${sizes[size]} ${className}`}
-      disabled={loading || props.disabled}
-      {...props}
-    >
-      {loading && (
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-current" />
-      )}
-      {children}
-    </button>
-  )
+  ({ variant = 'primary', size = 'md', type = 'button', className = '', loading = false, disabled = false, children, ...props }, ref) => {
+    const resolvedVariant = variants[variant] || variants.primary;
+    const resolvedSize = sizes[size] || sizes.md;
+    const isDisabled = Boolean(loading || disabled);
+
+    return (
+      <button
+        ref={ref}
+        type={type}
+        className={`inline-flex items-center justify-center gap-2 rounded-[10px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 focus-visible:ring-offset-2 disabled:opacity-55 disabled:cursor-not-allowed ${resolvedVariant} ${resolvedSize} ${className}`}
+        disabled={isDisabled}
+        aria-busy={loading ? 'true' : undefined}
+        {...props}
+      >
+        {loading && (
+          <span
+            className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent opacity-80"
+            aria-hidden="true"
+          />
+        )}
+        {children}
+      </button>
+    );
+  }
 );
 Button.displayName = 'Button';
 

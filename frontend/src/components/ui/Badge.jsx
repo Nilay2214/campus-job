@@ -1,21 +1,34 @@
 import React from 'react';
 
 const variants = {
-  default: 'bg-slate-800 text-slate-200 border-slate-700',
-  indigo: 'bg-indigo-500/15 text-indigo-200 border-indigo-500/30',
-  emerald: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30',
-  amber: 'bg-amber-500/15 text-amber-200 border-amber-500/30',
-  red: 'bg-red-500/15 text-red-200 border-red-500/30',
-  violet: 'bg-violet-500/15 text-violet-200 border-violet-500/30',
+  // Primary semantic variants
+  success: 'bg-green-50 text-[#16A34A] border-green-200',
+  warning: 'bg-amber-50 text-[#D97706] border-amber-200',
+  danger: 'bg-red-50 text-[#DC2626] border-red-200',
+  information: 'bg-[#EFF6FF] text-[#2563EB] border-blue-200',
+  info: 'bg-[#EFF6FF] text-[#2563EB] border-blue-200',
+  neutral: 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0]',
+
+  // Backward-compatible variant aliases
+  default: 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0]',
+  indigo: 'bg-[#EFF6FF] text-[#2563EB] border-blue-200',
+  emerald: 'bg-green-50 text-[#16A34A] border-green-200',
+  amber: 'bg-amber-50 text-[#D97706] border-amber-200',
+  red: 'bg-red-50 text-[#DC2626] border-red-200',
+  violet: 'bg-slate-100 text-[#172554] border-slate-200',
 };
 
-const Badge = ({ variant = 'default', className = '', children, ...props }) => (
-  <span
-    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${variants[variant]} ${className}`}
-    {...props}
-  >
-    {children}
-  </span>
-);
+const Badge = ({ variant, tone, className = '', children, ...props }) => {
+  const key = variant || tone || 'neutral';
+  const resolved = variants[key] || variants.neutral;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${resolved} ${className}`}
+      {...props}
+    >
+      {children}
+    </span>
+  );
+};
 
 export default Badge;

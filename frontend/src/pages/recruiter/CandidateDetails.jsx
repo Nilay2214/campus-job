@@ -1,57 +1,97 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  GraduationCap,
+  Mail,
+  Phone,
+  Sparkles,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
 import recruiterApplicationService from '../../services/recruiterApplicationService';
 import { getResumeBlobUrl } from '../../services/resumeService';
+import Alert from '../../components/ui/Alert';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import EmptyState from '../../components/ui/EmptyState';
+import Skeleton from '../../components/ui/Skeleton';
+import {
+  extractSectionError,
+  formatShortDate,
+  getApplicationStatusMeta,
+} from '../../utils/recruiterDashboardUtils';
+import { parseSkillsList } from '../../utils/studentDashboardUtils';
 
-import LoadingSkeleton from '../../components/jobs/LoadingSkeleton';
-import ErrorState from '../../components/jobs/ErrorState';
-import EmptyState from '../../components/jobs/EmptyState';
+const STATUS_ICONS = {
+  PENDING: Clock,
+  SHORTLISTED: Sparkles,
+  SELECTED: CheckCircle2,
+  REJECTED: XCircle,
+};
+
+const CandidateStatusBadge = ({ status }) => {
+  const meta = getApplicationStatusMeta(status);
+  const key = String(status ?? '').trim().toUpperCase();
+  const Icon = STATUS_ICONS[key] || Clock;
+  return (
+    <Badge variant={meta.variant}>
+      <Icon className="h-3 w-3" aria-hidden="true" />
+      <span>{meta.label}</span>
+    </Badge>
+  );
+};
 
 const CandidateDetails = () => {
   const navigate = useNavigate();
   const { studentId } = useParams();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [applications, setApplications] = useState([]);
   const [updatingId, setUpdatingId] = useState(null);
+  const [resumeLoading, setResumeLoading] = useState(false);
+  const [resumeError, setResumeError] = useState('');
+
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const fetchCandidate = useCallback(async () => {
     if (!studentId) return;
-
+    const seq = ++seqRef.current;
     setLoading(true);
     setError('');
-
     try {
-      // Fetch all recruiter applications then filter by studentId.
-      const data = await recruiterApplicationService.getRecruiterApplications({
-        page: 0,
-        size: 100,
-        sortBy: 'appliedAt',
-        direction: 'desc',
-      });
-      const list = data?.content ?? [];
-      setApplications(list.filter((a) => String(a?.studentId) === String(studentId)));
+      const data = await recruiterApplicationService.getCandidateApplications(studentId);
+      if (!mountedRef.current || seqRef.current !== seq) return;
+      setApplications(Array.isArray(data) ? data : []);
     } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to load candidate details';
+      if (!mountedRef.current || seqRef.current !== seq || e?.status === 401) return;
+      const msg = extractSectionError(e, 'Failed to load candidate details');
       setError(msg);
       setApplications([]);
-      toast.error(msg);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [studentId]);
 
   useEffect(() => {
     fetchCandidate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchCandidate]);
 
   const candidate = useMemo(() => {
@@ -68,25 +108,12 @@ const CandidateDetails = () => {
     };
   }, [applications]);
 
-  const hasCandidate = !!candidate;
-
-  const candidateSkills = useMemo(() => {
-    const raw = candidate?.skills;
-    if (!raw) return [];
-    if (Array.isArray(raw)) return raw.filter(Boolean);
-    return String(raw)
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }, [candidate]);
-
-const resumeUrl = candidate?.resumeUrl ?? '';
-
-  const [resumeLoading, setResumeLoading] = useState(false);
-  const [resumeError, setResumeError] = useState('');
+  const hasCandidate = Boolean(candidate);
+  const candidateSkills = useMemo(() => parseSkillsList(candidate?.skills), [candidate]);
+  const resumeUrl = candidate?.resumeUrl ?? '';
 
   const onDownloadResume = async () => {
-    if (!studentId) return;
+    if (!studentId || resumeLoading) return;
     setResumeLoading(true);
     setResumeError('');
     try {
@@ -96,17 +123,18 @@ const resumeUrl = candidate?.resumeUrl ?? '';
         return;
       }
       window.open(blobUrl, '_blank', 'noreferrer');
-      // Revoke after a short delay so the browser can open the blob.
       setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
     } catch {
       setResumeError('Failed to load resume.');
     } finally {
-      setResumeLoading(false);
+      if (mountedRef.current) {
+        setResumeLoading(false);
+      }
     }
   };
 
   const onUpdateApplicationStatus = async (applicationId, nextStatus) => {
-    if (!applicationId) return;
+    if (!applicationId || updatingId) return;
     const ok = window.confirm(`Change status to ${nextStatus}?`);
     if (!ok) return;
 
@@ -114,232 +142,302 @@ const resumeUrl = candidate?.resumeUrl ?? '';
     setError('');
     try {
       await recruiterApplicationService.updateApplicationStatus(applicationId, nextStatus);
+      if (!mountedRef.current) return;
       toast.success(`Status updated to ${nextStatus}`);
       await fetchCandidate();
     } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to update status';
-      setError(msg);
-      toast.error(msg);
+      if (e?.status !== 401) {
+        toast.error(extractSectionError(e, 'Failed to update status'));
+      }
     } finally {
-      setUpdatingId(null);
+      if (mountedRef.current) {
+        setUpdatingId(null);
+      }
     }
   };
 
-  const formatDate = (value) => {
-    if (!value) return '—';
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  };
-
-  const statusBadgeClass = (status) => {
-    const s = String(status ?? '').trim().toUpperCase();
-    if (s === 'PENDING') return 'bg-blue-900/40 text-blue-200 border-blue-800/60';
-    if (s === 'SHORTLISTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-    if (s === 'REJECTED') return 'bg-red-900/40 text-red-200 border-red-800/60';
-    if (s === 'SELECTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-    return 'bg-slate-800 text-slate-200 border-slate-700';
-  };
-
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 p-4 sm:p-6">
-      <div className="max-w-6xl mx-auto">
-        <div className="flex items-center justify-between gap-3 mb-6">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-400"
-            aria-label="Back"
-          >
-            <span aria-hidden="true">←</span>
-            Back
-          </button>
+    <div className="space-y-6">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            window.history.length > 1 ? navigate(-1) : navigate('/recruiter/applications')
+          }
+          aria-label="Back"
+          className="min-h-[38px]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back</span>
+        </Button>
+
+        <Link
+          to="/recruiter/applications"
+          className="text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8]"
+        >
+          All Applications
+        </Link>
+      </div>
+
+      {loading ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12" role="status" aria-label="Loading candidate details">
+          <div className="space-y-6 lg:col-span-8">
+            <Skeleton className="h-72 w-full rounded-[12px]" />
+            <Skeleton className="h-48 w-full rounded-[12px]" />
+          </div>
+          <div className="lg:col-span-4">
+            <Skeleton className="h-56 w-full rounded-[12px]" />
+          </div>
         </div>
-
-        {loading ? (
-          <LoadingSkeleton count={7} />
-        ) : error ? (
-          <ErrorState title="Error loading candidate" message={error} loading={loading} onRetry={fetchCandidate} />
-        ) : !hasCandidate ? (
-          <EmptyState
-            title="Candidate Not Found"
-            message="The requested candidate does not exist or has not applied to any of your jobs."
-          />
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_20rem] gap-6">
-            <div>
-              <section className="bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-6" aria-label="Candidate profile">
-                <div>
-                  <h1 className="text-2xl font-bold text-slate-50">{candidate?.fullName ?? '—'}</h1>
-                  <p className="mt-1 text-sm text-slate-300">Student ID: {studentId ?? '—'}</p>
+      ) : error ? (
+        <Alert
+          variant="danger"
+          title="Error loading candidate"
+          action={
+            <Button variant="outline" size="sm" onClick={fetchCandidate}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      ) : !hasCandidate ? (
+        <EmptyState
+          icon={UserCheck}
+          title="Candidate Not Found"
+          description="The requested candidate does not exist or has not applied to any of your jobs."
+          actionLabel="View Applications"
+          onAction={() => navigate('/recruiter/applications')}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Candidate Details Column */}
+          <div className="min-w-0 space-y-6 lg:col-span-8">
+            <Card className="p-5 sm:p-6" aria-label="Candidate profile">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E8F0] pb-5">
+                <div className="min-w-0">
+                  <span className="inline-flex items-center rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB]">
+                    Student ID #{studentId}
+                  </span>
+                  <h1 className="mt-2 break-words text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+                    {candidate?.fullName ?? 'Candidate'}
+                  </h1>
                 </div>
 
-                <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <h2 className="text-sm font-semibold text-slate-200">Personal Information</h2>
-                    <div className="mt-3 text-sm text-slate-300 space-y-2">
-                      <div>
-                        <span className="text-slate-400">Email:</span> {candidate?.email ?? '—'}
-                      </div>
-                      <div>
-                        <span className="text-slate-400">Phone:</span> {candidate?.phone ?? '—'}
-                      </div>
-                    </div>
-                  </div>
+                {resumeUrl ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    loading={resumeLoading}
+                    disabled={resumeLoading}
+                    onClick={onDownloadResume}
+                    aria-label="Download resume"
+                    className="min-h-[40px]"
+                  >
+                    {!resumeLoading ? <Download className="h-4 w-4" aria-hidden="true" /> : null}
+                    <span>{resumeLoading ? 'Loading...' : 'Download Resume'}</span>
+                  </Button>
+                ) : (
+                  <Badge variant="warning">
+                    <FileText className="h-3 w-3" aria-hidden="true" />
+                    <span>No Resume Uploaded</span>
+                  </Badge>
+                )}
+              </div>
 
-                  <div>
-                    <h2 className="text-sm font-semibold text-slate-200">Academic Information</h2>
-                    <div className="mt-3 text-sm text-slate-300 space-y-2">
-                      <div>
-                        <span className="text-slate-400">Branch:</span> {candidate?.branch ?? '—'}
-                      </div>
-                      <div>
-                        <span className="text-slate-400">CGPA:</span> {candidate?.cgpa ?? '—'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+              {resumeError ? (
+                <Alert variant="danger" className="mt-4">
+                  {resumeError}
+                </Alert>
+              ) : null}
 
-                <div className="mt-6">
-                  <h2 className="text-lg font-semibold text-slate-50">Professional Information</h2>
-                  <div className="mt-4">
-                    <h3 className="text-sm font-semibold text-slate-200">Skills</h3>
-                    <div className="mt-3 flex flex-wrap gap-2" aria-label="Skills">
-                      {candidateSkills.length > 0 ? (
-                        candidateSkills.map((s) => (
-                          <span
-                            key={s}
-                            className="inline-flex rounded-full bg-slate-800 border border-slate-700 px-3 py-1 text-xs text-slate-200"
-                          >
-                            {s}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-sm text-slate-400">—</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-6">
-                  <h2 className="text-lg font-semibold text-slate-50">Resume</h2>
-                  <div className="mt-3">
-                    {resumeUrl ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={onDownloadResume}
-                          disabled={resumeLoading}
-                          aria-busy={resumeLoading}
-                          className="inline-flex items-center justify-center rounded-lg px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-60"
-                          aria-label="Download resume"
-                        >
-                          {resumeLoading ? 'Loading...' : 'Download Resume'}
-                        </button>
-                        {resumeError ? (
-                          <p className="mt-2 text-sm text-red-200" role="alert">{resumeError}</p>
-                        ) : null}
-                      </>
-                    ) : (
-                      <div className="text-sm text-slate-400">No Resume Uploaded</div>
-                    )}
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                    Contact Details
+                  </h2>
+                  <div className="mt-3 space-y-2 text-sm text-[#0F172A]">
+                    <p className="flex items-center gap-2 truncate">
+                      <Mail className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span className="truncate">{candidate?.email ?? '—'}</span>
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <Phone className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span>{candidate?.phone ?? '—'}</span>
+                    </p>
                   </div>
                 </div>
-              </section>
 
-              <section className="mt-6 bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-6" aria-label="Application history">
-                <h2 className="text-lg font-semibold text-slate-50">Application History</h2>
-                <div className="mt-4 overflow-x-auto">
-                  <table className="min-w-[900px] w-full text-left">
-                    <thead>
-                      <tr className="text-slate-300 text-sm">
-                        <th className="px-4 py-3">Applied Job</th>
-                        <th className="px-4 py-3">Applied Date</th>
-                        <th className="px-4 py-3">Application Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {applications.map((app) => {
-                        const status = String(app?.status ?? 'PENDING').trim().toUpperCase();
-                        return (
-                          <tr key={app?.id} className="border-t border-slate-800">
-                            <td className="px-4 py-3 text-sm text-slate-300">{app?.jobTitle ?? '—'}</td>
-                            <td className="px-4 py-3 text-sm text-slate-300">{formatDate(app?.appliedAt)}</td>
-                            <td className="px-4 py-3">
-                              <span
-                                className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusBadgeClass(status)}`}
-                                aria-label={`Status: ${status}`}
-                              >
-                                {status}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </div>
-
-            <div className="hidden md:block">
-              <div className="w-80 border border-slate-800 bg-slate-900 rounded-xl p-4 sticky top-6">
-                <h2 className="text-sm text-slate-300">Recruiter Actions</h2>
-                <div className="mt-4 flex flex-col gap-2">
-                  {applications.map((app) => {
-                    const status = String(app?.status ?? '').trim().toUpperCase();
-                    const isUpdating = updatingId === app?.id;
-                    return (
-                      <div key={app?.id} className="rounded-lg border border-slate-800 p-2">
-                        <div className="text-xs text-slate-400 truncate">{app?.jobTitle}</div>
-                        <div className="mt-2 flex flex-col gap-1">
-                          {status !== 'SHORTLISTED' ? (
-                            <button
-                              type="button"
-                              onClick={() => onUpdateApplicationStatus(app?.id, 'SHORTLISTED')}
-                              className="w-full rounded-lg px-4 py-2 bg-emerald-900/40 hover:bg-emerald-900/55 text-emerald-100 border border-emerald-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
-                              aria-label="Shortlist"
-                              disabled={!app?.id || isUpdating}
-                            >
-                              Shortlist
-                            </button>
-                          ) : null}
-                          {status !== 'REJECTED' ? (
-                            <button
-                              type="button"
-                              onClick={() => onUpdateApplicationStatus(app?.id, 'REJECTED')}
-                              className="w-full rounded-lg px-4 py-2 bg-red-900/30 hover:bg-red-900/40 text-red-100 border border-red-800 text-sm focus:outline-none focus:ring-2 focus:ring-red-300"
-                              aria-label="Reject"
-                              disabled={!app?.id || isUpdating}
-                            >
-                              Reject
-                            </button>
-                          ) : null}
-                          {status !== 'SELECTED' ? (
-                            <button
-                              type="button"
-                              onClick={() => onUpdateApplicationStatus(app?.id, 'SELECTED')}
-                              className="w-full rounded-lg px-4 py-2 bg-emerald-900/40 hover:bg-emerald-900/55 text-emerald-100 border border-emerald-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
-                              aria-label="Select"
-                              disabled={!app?.id || isUpdating}
-                            >
-                              Select
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                    Academic Background
+                  </h2>
+                  <div className="mt-3 space-y-2 text-sm text-[#0F172A]">
+                    <p className="flex items-center gap-2">
+                      <GraduationCap className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span>{candidate?.branch ?? '—'}</span>
+                    </p>
+                    <p>
+                      <span className="text-[#64748B]">CGPA: </span>
+                      <span className="font-semibold text-[#172554]">{candidate?.cgpa ?? '—'}</span>
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+
+              {/* Skills */}
+              <div className="mt-6 border-t border-[#E2E8F0] pt-5">
+                <h2 className="text-sm font-semibold text-[#0F172A]">Skills</h2>
+                <div className="mt-3 flex flex-wrap gap-2" aria-label="Skills">
+                  {candidateSkills.length > 0 ? (
+                    candidateSkills.map((skill, idx) => (
+                      <span
+                        key={`${skill}-${idx}`}
+                        className="inline-flex items-center rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1 text-xs font-medium text-[#0F172A]"
+                      >
+                        {skill}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-sm text-[#64748B]">—</span>
+                  )}
+                </div>
+              </div>
+            </Card>
+
+            {/* Application History */}
+            <Card className="p-5 sm:p-6" aria-label="Application history">
+              <h2 className="text-base font-semibold text-[#0F172A]">Application History</h2>
+              <p className="mt-1 text-xs text-[#64748B]">
+                Applications submitted by this candidate to your organization&apos;s roles.
+              </p>
+
+              <div className="mt-4 hidden overflow-x-auto sm:block">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[#E2E8F0] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                      <th className="py-2.5 pr-4">Applied Job</th>
+                      <th className="px-4 py-2.5">Applied Date</th>
+                      <th className="py-2.5 pl-4 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {applications.map((app) => (
+                      <tr key={app?.id} className="hover:bg-[#F8FAFC]">
+                        <td className="py-3.5 pr-4 font-medium text-[#0F172A]">
+                          {app?.jobTitle ?? '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[#64748B]">
+                          {formatShortDate(app?.appliedAt)}
+                        </td>
+                        <td className="whitespace-nowrap py-3.5 pl-4 text-right">
+                          <CandidateStatusBadge status={app?.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-4 space-y-2.5 sm:hidden">
+                {applications.map((app) => (
+                  <div
+                    key={app?.id}
+                    className="flex items-center justify-between gap-3 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[#0F172A]">
+                        {app?.jobTitle ?? '—'}
+                      </p>
+                      <p className="text-xs text-[#64748B]">{formatShortDate(app?.appliedAt)}</p>
+                    </div>
+                    <CandidateStatusBadge status={app?.status} />
+                  </div>
+                ))}
+              </div>
+            </Card>
           </div>
-        )}
-      </div>
+
+          {/* Recruiter Actions Sidebar (visible across all viewports) */}
+          <aside className="min-w-0 lg:col-span-4">
+            <Card className="p-5 sm:p-6 lg:sticky lg:top-24">
+              <h2 className="text-base font-semibold text-[#0F172A]">Recruiter Actions</h2>
+              <p className="mt-1 text-xs text-[#64748B]">
+                Update hiring status per applied position.
+              </p>
+
+              <div className="mt-4 space-y-3">
+                {applications.map((app) => {
+                  const currentStatus = String(app?.status ?? 'PENDING').trim().toUpperCase();
+                  const isUpdating = updatingId === app?.id;
+
+                  return (
+                    <div
+                      key={app?.id}
+                      className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-xs font-semibold text-[#0F172A]">
+                          {app?.jobTitle ?? 'Role'}
+                        </p>
+                        <CandidateStatusBadge status={currentStatus} />
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-1 gap-2">
+                        {currentStatus !== 'SHORTLISTED' ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={!app?.id || isUpdating}
+                            onClick={() => onUpdateApplicationStatus(app?.id, 'SHORTLISTED')}
+                            aria-label="Shortlist"
+                            className="w-full"
+                          >
+                            Shortlist Candidate
+                          </Button>
+                        ) : null}
+
+                        {currentStatus !== 'SELECTED' ? (
+                          <Button
+                            type="button"
+                            variant="success"
+                            size="sm"
+                            disabled={!app?.id || isUpdating}
+                            onClick={() => onUpdateApplicationStatus(app?.id, 'SELECTED')}
+                            aria-label="Select"
+                            className="w-full"
+                          >
+                            Select Candidate
+                          </Button>
+                        ) : null}
+
+                        {currentStatus !== 'REJECTED' ? (
+                          <Button
+                            type="button"
+                            variant="danger"
+                            size="sm"
+                            disabled={!app?.id || isUpdating}
+                            onClick={() => onUpdateApplicationStatus(app?.id, 'REJECTED')}
+                            aria-label="Reject"
+                            className="w-full"
+                          >
+                            Reject Candidate
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          </aside>
+        </div>
+      )}
     </div>
   );
 };

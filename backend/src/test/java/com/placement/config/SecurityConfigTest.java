@@ -93,14 +93,17 @@ class SecurityConfigTest {
 
         // Ensure CORS headers from SecurityConfig's CorsConfigurationSource are present.
         String allowOrigin = result.getResponse().getHeader("Access-Control-Allow-Origin");
-        assertThat(allowOrigin).isNotBlank();
+        assertThat(allowOrigin).isEqualTo("http://localhost:3000");
 
         String allowMethods = result.getResponse().getHeader("Access-Control-Allow-Methods");
-        assertThat(allowMethods).contains("GET");
-        assertThat(allowMethods).contains("POST");
+        assertThat(allowMethods).contains("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
 
+        String exposeHeaders = result.getResponse().getHeader("Access-Control-Expose-Headers");
+        assertThat(exposeHeaders).contains("Authorization", "Retry-After");
+
+        // Bearer token auth does not need cookies/credentials enabled on cross-origin CORS.
         String allowCreds = result.getResponse().getHeader("Access-Control-Allow-Credentials");
-        assertThat(allowCreds).isEqualTo("true");
+        assertThat(allowCreds).isNull();
     }
 
     @Test
@@ -118,22 +121,72 @@ class SecurityConfigTest {
         assertThat(allowOrigin).isEqualTo("https://campus-job-amber.vercel.app");
 
         String allowCreds = result.getResponse().getHeader("Access-Control-Allow-Credentials");
-        assertThat(allowCreds).isEqualTo("true");
+        assertThat(allowCreds).isNull();
     }
 
     @Test
-    @DisplayName("CORS preflight should permit Vercel preview deployment origin patterns")
-    void corsPreflightShouldPermitVercelPreviewOriginPattern() throws Exception {
-        MvcResult result = mockMvc.perform(MockMvcRequestBuilders.options("/api/auth/login")
+    @DisplayName("CORS preflight should reject arbitrary Vercel preview origins")
+    void corsPreflightShouldRejectArbitraryVercelPreviewOrigins() throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.options("/api/auth/login")
                         .header("Origin", "https://campus-job-git-preview-nilay.vercel.app")
                         .header("Access-Control-Request-Method", "POST")
                         .header("Access-Control-Request-Headers", "Authorization,Content-Type")
                         .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("HTTP security headers are present on responses and HSTS is sent over HTTPS")
+    void securityHeadersShouldBePresent() throws Exception {
+        MvcResult result = mockMvc.perform(MockMvcRequestBuilders.get("/actuator/health")
+                        .secure(true))
                 .andExpect(status().isOk())
                 .andReturn();
 
-        String allowOrigin = result.getResponse().getHeader("Access-Control-Allow-Origin");
-        assertThat(allowOrigin).isEqualTo("https://campus-job-git-preview-nilay.vercel.app");
+        assertThat(result.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(result.getResponse().getHeader("X-Frame-Options")).isEqualTo("DENY");
+        assertThat(result.getResponse().getHeader("Referrer-Policy")).isEqualTo("strict-origin-when-cross-origin");
+        assertThat(result.getResponse().getHeader("Permissions-Policy")).contains("geolocation=()");
+        assertThat(result.getResponse().getHeader("Content-Security-Policy")).contains("frame-ancestors 'none'");
+        assertThat(result.getResponse().getHeader("Strict-Transport-Security")).contains("max-age=31536000");
+    }
+
+    @Test
+    @DisplayName("Legacy OAuth2 endpoints cannot issue JWTs and reject unauthenticated requests")
+    void legacyOAuth2EndpointsAreRemovedAndProtected() throws Exception {
+        MvcResult oauthRes = mockMvc.perform(MockMvcRequestBuilders.get("/oauth2/authorization/google"))
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+        assertThat(oauthRes.getResponse().getRedirectedUrl()).isNull();
+
+        MvcResult callbackRes = mockMvc.perform(MockMvcRequestBuilders.get("/login/oauth2/code/google?code=fake"))
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+        assertThat(callbackRes.getResponse().getRedirectedUrl()).isNull();
+    }
+
+    @Test
+    @DisplayName("Actuator exposes health publicly while protecting metrics, env, and configprops")
+    void actuatorSensitiveEndpointsRequireAdmin() throws Exception {
+        mockMvc.perform(MockMvcRequestBuilders.get("/actuator/health"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/actuator/metrics"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/actuator/env"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/actuator/configprops"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/actuator/beans"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(MockMvcRequestBuilders.get("/actuator/metrics")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                                .user("student@example.com").roles("STUDENT")))
+                .andExpect(status().isForbidden());
     }
 
     @Test

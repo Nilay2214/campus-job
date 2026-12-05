@@ -33,9 +33,15 @@ public class JobService {
     public Page<JobDTO> getAllJobs(JobSearchCriteria criteria) {
         log.info("Fetching jobs with criteria: {}", criteria);
 
-        // Default pagination and sorting
+        // Validate and normalize pagination and sorting defensively in the service layer as well
         int pageNumber = criteria.getPageNumber() != null ? criteria.getPageNumber() : 0;
         int pageSize = criteria.getPageSize() != null ? criteria.getPageSize() : 10;
+        if (pageNumber < 0) {
+            throw new IllegalArgumentException("pageNumber must be >= 0");
+        }
+        if (pageSize <= 0 || pageSize > 100) {
+            throw new IllegalArgumentException("pageSize must be between 1 and 100");
+        }
         String sortBy = criteria.getSortBy() != null ? criteria.getSortBy() : "createdAt";
         Sort.Direction direction = "desc".equalsIgnoreCase(criteria.getSortDirection()) 
             ? Sort.Direction.DESC 

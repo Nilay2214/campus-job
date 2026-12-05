@@ -2,8 +2,6 @@
 package com.placement.config;
 
 import jakarta.servlet.http.HttpServletResponse;
-
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,6 +9,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -19,9 +18,9 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -46,19 +45,18 @@ public class SecurityConfig {
         this.customUserDetailsService = customUserDetailsService;
     }
 
-    @Autowired(required = false)
-    private OAuth2AuthenticationSuccessHandler oauth2AuthenticationSuccessHandler;
-
-    @Autowired(required = false)
-    private OAuth2AuthenticationFailureHandler oauth2AuthenticationFailureHandler;
-
-    @Autowired(required = false)
-    private ClientRegistrationRepository clientRegistrationRepository;
-
-    // Reads the separate Spring property defined in application.properties.
-    // Falls back to CORS_ALLOWED_ORIGINS env var or safe production/dev origins if undefined.
-    @Value("${app.cors.allowed-origins:${CORS_ALLOWED_ORIGINS:https://campus-job-amber.vercel.app,http://localhost:3000,http://localhost:5173}}")
+    // Configured strictly via environment-specific properties; never trust wildcard origins in prod.
+    @Value("${app.cors.allowed-origins:}")
     private String corsAllowedOrigins;
+
+    @Value("${app.cors.allowed-origin-patterns:}")
+    private String corsAllowedOriginPatterns;
+
+    @Value("${app.cors.allow-credentials:false}")
+    private boolean corsAllowCredentials;
+
+    @Value("${app.swagger.public:true}")
+    private boolean swaggerPublic;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http)
@@ -71,45 +69,86 @@ public class SecurityConfig {
                 cors.configurationSource(corsConfigurationSource())
             )
 
-            .authorizeHttpRequests(auth -> auth
+            .headers(headers -> {
+                headers.contentTypeOptions(Customizer.withDefaults());
+                headers.frameOptions(frame -> frame.deny());
+                headers.referrerPolicy(referrer -> referrer
+                    .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN));
+                headers.permissionsPolicy(permissions -> permissions
+                    .policy("geolocation=(), microphone=(), camera=(), payment=()"));
+                headers.contentSecurityPolicy(csp -> csp
+                    .policyDirectives(buildCspDirectives()));
+                headers.httpStrictTransportSecurity(hsts -> hsts
+                    .includeSubDomains(true)
+                    .maxAgeInSeconds(31536000));
+            })
+
+            .authorizeHttpRequests(auth -> {
 
                 // Browser preflight requests must be processed by CORS.
-                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
 
-                // Public authentication and infrastructure endpoints.
-                .requestMatchers(
-                    "/api/auth/**",
+                // Public authentication and liveness/readiness health endpoints.
+                auth.requestMatchers(
+                    "/api/auth/register",
+                    "/api/auth/login",
+                    "/api/auth/firebase",
+                    "/api/auth/mobile/request-otp",
+                    "/api/auth/mobile/verify-otp",
+                    "/api/auth/forgot-password",
+                    "/api/auth/reset-password",
                     "/api/public/**",
                     "/error",
-                    "/oauth2/**",
-                    "/login/oauth2/**",
-                    "/actuator/**",
-                    "/swagger-ui.html",
-                    "/swagger-ui/**",
-                    "/v3/api-docs/**",
-                    "/api-docs/**"
-                ).permitAll()
+                    "/actuator/health",
+                    "/actuator/health/**"
+                ).permitAll();
+
+                // Protect all other Actuator endpoints (metrics, env, configprops, heapdump, etc.).
+                auth.requestMatchers("/actuator/**").hasRole("ADMIN");
+
+                // Swagger/OpenAPI is disabled in prod; permit public UI only in dev when configured.
+                if (swaggerPublic) {
+                    auth.requestMatchers(
+                        "/swagger-ui.html",
+                        "/swagger-ui/**",
+                        "/v3/api-docs/**",
+                        "/api-docs/**"
+                    ).permitAll();
+                } else {
+                    auth.requestMatchers(
+                        "/swagger-ui.html",
+                        "/swagger-ui/**",
+                        "/v3/api-docs/**",
+                        "/api-docs/**"
+                    ).hasRole("ADMIN");
+                }
 
                 // Resume files require controlled access through
                 // the application's dedicated resume access endpoint.
-                .requestMatchers("/uploads/**").denyAll()
+                auth.requestMatchers("/uploads/**").denyAll();
 
-                // Role-based authorization.
-                .requestMatchers("/api/admin/**")
-                    .hasRole("ADMIN")
+                // Role-based authorization (aligned with controller @PreAuthorize rules).
+                auth.requestMatchers("/api/admin/**")
+                    .hasRole("ADMIN");
 
-                .requestMatchers("/api/recruiters/**")
-                    .hasAnyRole("RECRUITER", "ADMIN")
+                auth.requestMatchers("/api/recruiters/companies/**")
+                    .hasAnyRole("RECRUITER", "ADMIN");
 
-                .requestMatchers("/api/students/jobs/**")
-                    .hasAnyRole("STUDENT", "RECRUITER", "ADMIN")
+                auth.requestMatchers("/api/recruiters/**")
+                    .hasRole("RECRUITER");
 
-                .requestMatchers("/api/students/**")
-                    .hasAnyRole("STUDENT", "ADMIN")
+                auth.requestMatchers("/api/students/jobs/**")
+                    .hasAnyRole("STUDENT", "RECRUITER", "ADMIN");
+
+                auth.requestMatchers("/api/students/**")
+                    .hasRole("STUDENT");
+
+                auth.requestMatchers("/api/applications/**")
+                    .hasRole("STUDENT");
 
                 // All other endpoints require authentication.
-                .anyRequest().authenticated()
-            )
+                auth.anyRequest().authenticated();
+            })
 
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -132,22 +171,6 @@ public class SecurityConfig {
                 jwtAuthenticationFilter,
                 UsernamePasswordAuthenticationFilter.class
             );
-
-        // Enable Google OAuth2 login only when the required
-        // OAuth2 components are available.
-        if (clientRegistrationRepository != null
-                && oauth2AuthenticationSuccessHandler != null
-                && oauth2AuthenticationFailureHandler != null) {
-
-            http.oauth2Login(oauth2 ->
-                oauth2
-                    .clientRegistrationRepository(
-                        clientRegistrationRepository
-                    )
-                    .successHandler(oauth2AuthenticationSuccessHandler)
-                    .failureHandler(oauth2AuthenticationFailureHandler)
-            );
-        }
 
         return http.build();
     }
@@ -174,32 +197,29 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    private String buildCspDirectives() {
+        if (swaggerPublic) {
+            return "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                    + "img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+        }
+        return "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+    }
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
 
         List<String> origins = splitOrigins(corsAllowedOrigins);
-
-        // Fallback if the configured list is empty.
-        if (origins.isEmpty()) {
-            origins = Arrays.asList(
-                "https://campus-job-amber.vercel.app",
-                "http://localhost:3000",
-                "http://localhost:5173"
-            );
-        }
+        List<String> originPatterns = splitOrigins(corsAllowedOriginPatterns);
 
         CorsConfiguration configuration = new CorsConfiguration();
 
-        // Explicitly configured origins.
-        configuration.setAllowedOrigins(origins);
+        if (!origins.isEmpty()) {
+            configuration.setAllowedOrigins(origins);
+        }
 
-        // Restrict preview deployments to the campus-job project
-        // prefix. Do not trust every *.vercel.app domain.
-        configuration.setAllowedOriginPatterns(Arrays.asList(
-            "https://campus-job-*.vercel.app",
-            "http://localhost:[*]",
-            "http://127.0.0.1:[*]"
-        ));
+        if (!originPatterns.isEmpty()) {
+            configuration.setAllowedOriginPatterns(originPatterns);
+        }
 
         configuration.setAllowedMethods(Arrays.asList(
             "GET",
@@ -210,20 +230,26 @@ public class SecurityConfig {
             "OPTIONS"
         ));
 
-        configuration.setAllowedHeaders(
-            Collections.singletonList("*")
-        );
+        configuration.setAllowedHeaders(Arrays.asList(
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "Origin",
+            "X-Requested-With",
+            "Cache-Control"
+        ));
 
         configuration.setExposedHeaders(Arrays.asList(
             "Authorization",
             "Link",
-            "X-Total-Count"
+            "X-Total-Count",
+            "Retry-After"
         ));
 
-        // Retained from the existing security configuration.
-        // This is needed if the application uses cross-origin cookies
-        // or other credentialed browser requests.
-        configuration.setAllowCredentials(true);
+        // Bearer-token auth uses Authorization headers rather than cookies, so credentials
+        // are disabled by default and never combined with wildcard origins.
+        boolean allowCreds = corsAllowCredentials && !origins.contains("*") && !originPatterns.contains("*");
+        configuration.setAllowCredentials(allowCreds);
 
         configuration.setMaxAge(3600L);
 

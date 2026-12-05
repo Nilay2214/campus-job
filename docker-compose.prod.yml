@@ -81,18 +81,25 @@ services:
       DB_POOL_MAX: 20
       DB_POOL_MIN: 5
       DDL_AUTO: ${DDL_AUTO:-validate}
-      # JWT
+      # JWT & Firebase
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
+      # CORS & Proxy
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+      CORS_ALLOWED_ORIGIN_PATTERNS: ""
+      CORS_ALLOW_CREDENTIALS: "false"
+      TRUST_PROXY_HEADERS: "true"
       # Mail
       MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
       MAIL_PORT: ${MAIL_PORT:-587}
-      MAIL_USERNAME: ${MAIL_USERNAME}
-      MAIL_PASSWORD: ${MAIL_PASSWORD}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       # Server
       SERVER_PORT: 8080
       # Swagger (disable in prod)
-      SWAGGER_ENABLED: false
+      SWAGGER_ENABLED: "false"
+      SWAGGER_PUBLIC: "false"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
       interval: 30s

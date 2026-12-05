@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -170,6 +172,28 @@ class FileStorageServiceTest {
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.store(file));
         assertTrue(ex.getMessage().toLowerCase().contains("not a valid pdf"));
+    }
+
+    @Test
+    void loadAsResource_validStoredResume_returnsResource() {
+        FileStorageService service = newService();
+        MultipartFile file = new MockMultipartFile("resume", "cv.pdf", "application/pdf", validPdfBytes());
+        String url = service.store(file);
+
+        var loaded = service.loadAsResource(url);
+        assertTrue(loaded.isPresent());
+        assertEquals(url.substring(url.lastIndexOf('/') + 1), loaded.get().filename());
+        assertTrue(loaded.get().resource().exists());
+    }
+
+    @Test
+    void loadAsResource_rejectsTraversalAndEncodedAndBackslashPaths() {
+        FileStorageService service = newService();
+        assertFalse(service.loadAsResource("/uploads/resumes/../../secret.pdf").isPresent());
+        assertFalse(service.loadAsResource("/uploads/resumes/%2e%2e/secret.pdf").isPresent());
+        assertFalse(service.loadAsResource("/uploads/resumes/..\\secret.pdf").isPresent());
+        assertFalse(service.loadAsResource("/etc/passwd").isPresent());
+        assertFalse(service.loadAsResource("/uploads/resumes/nonexistent.pdf").isPresent());
     }
 }
 

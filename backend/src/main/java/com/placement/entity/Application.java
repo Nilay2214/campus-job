@@ -3,15 +3,21 @@ package com.placement.entity;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
+import lombok.ToString;
+import org.hibernate.proxy.HibernateProxy;
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "applications", uniqueConstraints = {
         @UniqueConstraint(name = "uk_application_student_job", columnNames = {"student_id", "job_id"})
 })
-@Data
+@Getter
+@Setter
+@ToString(exclude = {"student", "job"})
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -32,4 +38,23 @@ public class Application {
 
     @Builder.Default
     private LocalDateTime appliedAt = LocalDateTime.now();
+
+    @Override
+    public final boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null) return false;
+        Class<?> oEffectiveClass = o instanceof HibernateProxy proxy
+                ? proxy.getHibernateLazyInitializer().getPersistentClass() : o.getClass();
+        Class<?> thisEffectiveClass = this instanceof HibernateProxy proxy
+                ? proxy.getHibernateLazyInitializer().getPersistentClass() : this.getClass();
+        if (thisEffectiveClass != oEffectiveClass) return false;
+        Application other = (Application) o;
+        return getId() != null && Objects.equals(getId(), other.getId());
+    }
+
+    @Override
+    public final int hashCode() {
+        return this instanceof HibernateProxy proxy
+                ? proxy.getHibernateLazyInitializer().getPersistentClass().hashCode() : getClass().hashCode();
+    }
 }

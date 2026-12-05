@@ -9,7 +9,8 @@ public class MockSmsService implements SmsService {
 
     @Override
     public boolean sendOtp(String phoneNumber, String message) {
-        log.info("[DEVELOPMENT SIMULATION] Mock SMS dispatched for {}. Verification message: {}", maskPhoneNumber(phoneNumber), message);
+        log.info("[DEVELOPMENT SIMULATION] Mock OTP SMS dispatched to {} (verification code suppressed from logs).",
+                maskPhoneNumber(phoneNumber));
         return true;
     }
 

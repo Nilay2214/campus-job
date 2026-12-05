@@ -187,5 +187,14 @@ class JobServiceTest {
         assertEquals(pageNumber, pageableCaptor.getValue().getPageNumber());
         assertEquals(pageSize, pageableCaptor.getValue().getPageSize());
     }
+
+    @Test
+    void getActiveJobs_rejectsInvalidPaginationWithoutQueryingRepository() {
+        assertThrows(IllegalArgumentException.class, () -> jobService.getActiveJobs(-1, 10));
+        assertThrows(IllegalArgumentException.class, () -> jobService.getActiveJobs(0, 0));
+        assertThrows(IllegalArgumentException.class, () -> jobService.getActiveJobs(0, 101));
+        assertThrows(IllegalArgumentException.class, () -> jobService.getActiveJobs(0, 1_000_000));
+        verifyNoInteractions(jobRepository);
+    }
 }
 

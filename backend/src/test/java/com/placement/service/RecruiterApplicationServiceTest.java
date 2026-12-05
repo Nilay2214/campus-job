@@ -146,4 +146,47 @@ class RecruiterApplicationServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.listApplications(0, 10, "appliedAt", "desc", null, "NOT_A_STATUS"));
     }
+
+    @Test
+    void listApplications_whenJobNotOwnedByRecruiter_throwsResourceNotFound() {
+        User recruiter = recruiter(5L);
+        Job ownJob = Job.builder().id(50L).recruiter(recruiter).build();
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(recruiter));
+        when(jobRepository.findByRecruiter_Id(recruiter.getId())).thenReturn(List.of(ownJob));
+
+        assertThrows(com.placement.exception.ResourceNotFoundException.class,
+                () -> service.listApplications(0, 10, "appliedAt", "desc", 999L, null));
+        verify(applicationRepository, never()).findByJobIdAndJobIn(anyLong(), anyList(), any(Pageable.class));
+    }
+
+    @Test
+    void getCandidateApplications_whenUnrelatedStudent_throwsResourceNotFound() {
+        User recruiter = recruiter(6L);
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(recruiter));
+        when(applicationRepository.findByStudentIdAndJobRecruiterIdOrderByAppliedAtDesc(888L, 6L))
+                .thenReturn(List.of());
+
+        assertThrows(com.placement.exception.ResourceNotFoundException.class,
+                () -> service.getCandidateApplications(888L));
+    }
+
+    @Test
+    void updateStatus_whenApplicationForAnotherRecruitersJob_throwsResourceNotFound() {
+        User recruiter = recruiter(7L);
+        User otherRecruiter = User.builder().id(99L).email("other@example.com").build();
+        Job ownJob = Job.builder().id(70L).recruiter(recruiter).build();
+        Job otherJob = Job.builder().id(990L).recruiter(otherRecruiter).build();
+        Application app = Application.builder().id(33L).job(otherJob).status("PENDING").build();
+
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(recruiter));
+        when(jobRepository.findByRecruiter_Id(7L)).thenReturn(List.of(ownJob));
+        when(applicationRepository.findById(33L)).thenReturn(Optional.of(app));
+
+        com.placement.dto.ApplicationStatusRequest req = new com.placement.dto.ApplicationStatusRequest();
+        req.setStatus("SHORTLISTED");
+
+        assertThrows(com.placement.exception.ResourceNotFoundException.class,
+                () -> service.updateStatus(33L, req));
+        verify(applicationRepository, never()).save(any());
+    }
 }

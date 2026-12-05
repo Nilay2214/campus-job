@@ -1,290 +1,345 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
 import { toast } from 'react-toastify';
-
+import {
+  Briefcase,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  MapPin,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
 import applicationService from '../../services/applicationService';
+import Alert from '../../components/ui/Alert';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import EmptyState from '../../components/ui/EmptyState';
+import Skeleton from '../../components/ui/Skeleton';
+import {
+  computeApplicationMetrics,
+  extractSectionError,
+  formatSalaryRange,
+  formatShortDate,
+  getApplicationStatusMeta,
+  normalizeApplicationRecord,
+} from '../../utils/studentDashboardUtils';
 
-import LoadingSkeleton from '../../components/jobs/LoadingSkeleton';
-import ErrorState from '../../components/jobs/ErrorState';
-import EmptyState from '../../components/jobs/EmptyState';
-
-// Normalize an application from the backend into a single shape the UI can render.
-// The live backend returns ApplicationDTO with FLAT fields (jobTitle, jobLocation,
-// jobSalaryMin, jobSalaryMax, jobExperience, jobStatus, companyName, appliedAt).
-// We prefer those, and fall back to the nested `job.*` shape for robustness.
-const normalizeApplication = (app) => {
-  if (!app) return null;
-
-  const job = app?.job ?? app?.companyJob ?? app?.applicationJob ?? app?.jobDTO ?? app?.jobDetail ?? app?.jobResponse ?? {};
-  const company = job?.company ?? app?.company ?? {};
-
-  return {
-    // Identity
-    id: app?.id ?? null,
-    jobId: app?.jobId ?? app?.job_id ?? job?.id ?? null,
-
-    // Status
-    status: app?.status ?? app?.applicationStatus ?? app?.state ?? 'PENDING',
-
-    // Job title (flat preferred)
-    title: app?.jobTitle ?? job?.title ?? app?.title ?? '—',
-
-    // Company (flat preferred)
-    companyName: app?.companyName ?? company?.name ?? job?.companyName ?? '—',
-
-    // Location (flat preferred)
-    location: app?.jobLocation ?? job?.location ?? app?.location ?? '—',
-
-    // Experience (flat preferred)
-    experience: app?.jobExperience ?? job?.experience ?? app?.experience ?? '—',
-
-    // Salary (flat preferred)
-    salaryMin: app?.jobSalaryMin ?? job?.salaryMin ?? app?.salaryMin,
-    salaryMax: app?.jobSalaryMax ?? job?.salaryMax ?? app?.salaryMax,
-
-    // Applied date (flat DTO uses `appliedAt`)
-    appliedAt: app?.appliedAt ?? app?.appliedDate ?? app?.createdAt ?? app?.applied_on ?? null,
-  };
+const STATUS_ICONS = {
+  PENDING: Clock,
+  SHORTLISTED: Sparkles,
+  SELECTED: CheckCircle2,
+  REJECTED: XCircle,
 };
 
-const statusToBadge = (status) => {
-  const s = String(status ?? '').trim().toUpperCase();
-
-  if (s === 'PENDING') {
-    return {
-      label: 'PENDING',
-      className: 'bg-blue-900/40 text-blue-200 border-blue-800/60',
-    };
-  }
-
-  if (s === 'SHORTLISTED') {
-    return {
-      label: 'SHORTLISTED',
-      className: 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60',
-    };
-  }
-
-  if (s === 'REJECTED') {
-    return {
-      label: 'REJECTED',
-      className: 'bg-red-900/40 text-red-200 border-red-800/60',
-    };
-  }
-
-  if (s === 'SELECTED') {
-    return {
-      label: 'SELECTED',
-      className: 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60',
-    };
-  }
-
-  return {
-    label: s || '—',
-    className: 'bg-slate-800 text-slate-200 border-slate-700',
-  };
-};
-
-const formatDate = (value) => {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-
-  return d.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-};
-
-const getSalaryText = (min, max) => {
-  const nMin = Number(min);
-  const nMax = Number(max);
-
-  if (!Number.isFinite(nMin) && !Number.isFinite(nMax)) return '—';
-
-  const toLPA = (v) => {
-    const lpa = Math.round((v / 100000) * 10) / 10;
-    return Number.isInteger(lpa) ? `${lpa}` : lpa.toFixed(1);
-  };
-
-  const safeMin = Number.isFinite(nMin) ? `₹${toLPA(nMin)} LPA` : '₹—';
-  const safeMax = Number.isFinite(nMax) ? `₹${toLPA(nMax)} LPA` : '₹—';
-
-  return `${safeMin} – ${safeMax}`;
-};
+const FILTER_TABS = [
+  { key: 'ALL', label: 'All' },
+  { key: 'PENDING', label: 'Pending' },
+  { key: 'SHORTLISTED', label: 'Shortlisted' },
+  { key: 'SELECTED', label: 'Selected' },
+  { key: 'REJECTED', label: 'Rejected' },
+];
 
 const MyApplications = () => {
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [applications, setApplications] = useState([]);
+  const [activeFilter, setActiveFilter] = useState('ALL');
+  const [withdrawingId, setWithdrawingId] = useState(null);
 
-  const fetchApplications = async () => {
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchApplications = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     setError('');
 
     try {
       const data = await applicationService.getMyApplications();
-      // Defensive: backend may return array or wrapped object
+      if (!mountedRef.current || seqRef.current !== seq) return;
       const list = Array.isArray(data) ? data : data?.content ?? data?.items ?? [];
       setApplications(list);
     } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to load applications';
-      setError(msg);
+      if (!mountedRef.current || seqRef.current !== seq || e?.status === 401) return;
+      setError(extractSectionError(e, 'Failed to load applications'));
       setApplications([]);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seqRef.current === seq) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchApplications();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchApplications]);
 
-  const withdrawSupported = useMemo(() => {
-    // Our applicationService withdrawApplication may be a TODO rejecting Promise.
-    // We only render the Withdraw UI if it's a function.
-    return typeof applicationService?.withdrawApplication === 'function';
-  }, []);
+  const withdrawSupported = useMemo(
+    () => typeof applicationService?.withdrawApplication === 'function',
+    []
+  );
 
-  const onWithdraw = async (application) => {
-    const applicationId = application?.id;
-    if (!applicationId) return;
-
+  const onWithdraw = async (applicationId) => {
+    if (!applicationId || withdrawingId) return;
+    setWithdrawingId(applicationId);
     try {
       await applicationService.withdrawApplication(applicationId);
       toast.success('Application withdrawn');
       await fetchApplications();
     } catch (e) {
-      const msg = e?.message || 'Failed to withdraw application';
-      toast.error(msg);
+      if (e?.status !== 401) {
+        toast.error(extractSectionError(e, 'Failed to withdraw application'));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setWithdrawingId(null);
+      }
     }
   };
 
-  const hasApplications = applications && applications.length > 0;
+  const normalizedApps = useMemo(() => {
+    const list = (Array.isArray(applications) ? applications : [])
+      .map(normalizeApplicationRecord)
+      .filter(Boolean);
+
+    list.sort((a, b) => {
+      const ta = a.appliedAt ? new Date(a.appliedAt).getTime() : 0;
+      const tb = b.appliedAt ? new Date(b.appliedAt).getTime() : 0;
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
+    return list;
+  }, [applications]);
+
+  const metrics = useMemo(() => computeApplicationMetrics(applications), [applications]);
+
+  const filteredApps = useMemo(() => {
+    if (activeFilter === 'ALL') return normalizedApps;
+    return normalizedApps.filter((app) => app.status === activeFilter);
+  }, [normalizedApps, activeFilter]);
+
+  const countForTab = (key) => {
+    if (key === 'ALL') return metrics.total;
+    if (key === 'PENDING') return metrics.pending;
+    if (key === 'SHORTLISTED') return metrics.shortlisted;
+    if (key === 'SELECTED') return metrics.selected;
+    if (key === 'REJECTED') return metrics.rejected;
+    return 0;
+  };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 p-4 sm:p-6">
-      <div className="max-w-6xl mx-auto">
-        <header className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold">My Applications</h1>
-          <p className="text-slate-300 mt-1">Track your job applications.</p>
-        </header>
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 md:flex-row md:items-center md:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+              <ClipboardList className="h-4 w-4" aria-hidden="true" />
+            </span>
+            {!loading && !error ? (
+              <Badge variant="neutral">{metrics.total} Total</Badge>
+            ) : null}
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            My Applications
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Track your job applications and review current recruiter decisions.
+          </p>
+        </div>
 
-        {loading ? (
-          <LoadingSkeleton count={6} />
-        ) : error ? (
-          <ErrorState
-            title="Error loading applications"
-            message={error}
-            loading={loading}
-            onRetry={fetchApplications}
-          />
-        ) : hasApplications ? (
-          <section aria-label="Applications list">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-{applications.map((app) => {
-                const normalized = normalizeApplication(app);
+        <Button
+          type="button"
+          variant="primary"
+          onClick={() => navigate('/jobs')}
+          className="min-h-[42px] w-full shrink-0 md:w-auto"
+        >
+          <Briefcase className="h-4 w-4" aria-hidden="true" />
+          <span>Explore Jobs</span>
+        </Button>
+      </header>
 
-                const jobId = normalized.jobId;
-                const jobTitle = normalized.title;
-                const companyName = normalized.companyName;
-
-                const location = normalized.location;
-                const salaryText = getSalaryText(normalized.salaryMin, normalized.salaryMax);
-                const experience = normalized.experience;
-
-                const appliedDate = normalized.appliedAt;
-                const applicationStatus = normalized.status;
-
-                const badge = statusToBadge(applicationStatus);
-
-                return (
-                  <article
-                    key={app?.id ?? `${jobId}-${jobTitle}-${applicationStatus}`}
-                    className="bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-4 hover:shadow-md transition-shadow"
-                    aria-label={`Application: ${jobTitle}`}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2" role="status" aria-label="Loading applications">
+          {[1, 2, 3, 4].map((idx) => (
+            <Skeleton key={idx} className="h-48 w-full rounded-[12px]" />
+          ))}
+        </div>
+      ) : error ? (
+        <Alert
+          variant="danger"
+          title="Error loading applications"
+          action={
+            <Button variant="outline" size="sm" onClick={fetchApplications}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      ) : normalizedApps.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="No Applications Yet"
+          description="You haven't applied for any jobs yet. Browse active campus openings to get started."
+          actionLabel="Explore Jobs"
+          onAction={() => navigate('/jobs')}
+        />
+      ) : (
+        <>
+          {/* Filter Tabs */}
+          <div
+            role="tablist"
+            aria-label="Filter applications by status"
+            className="flex flex-wrap gap-2"
+          >
+            {FILTER_TABS.map((tab) => {
+              const isSelected = activeFilter === tab.key;
+              const count = countForTab(tab.key);
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setActiveFilter(tab.key)}
+                  className={`inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 ${
+                    isSelected
+                      ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                      : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+                      isSelected ? 'bg-white text-[#2563EB]' : 'bg-[#F8FAFC] text-[#64748B]'
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm text-slate-300 truncate">{companyName}</div>
-                        <h2 className="text-lg font-semibold text-slate-50 truncate">{jobTitle}</h2>
-                        <div className="mt-2 text-sm text-slate-300">
-                          <div>
-                            <span className="text-slate-400">Location:</span> {location}
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredApps.length === 0 ? (
+            <EmptyState
+              icon={ClipboardList}
+              title={`No ${activeFilter.toLowerCase()} applications`}
+              description="There are no applications matching the selected status filter."
+              actionLabel="Show All Applications"
+              onAction={() => setActiveFilter('ALL')}
+            />
+          ) : (
+            <section aria-label="Applications list">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {filteredApps.map((app, idx) => {
+                  const statusMeta = getApplicationStatusMeta(app.status);
+                  const StatusIcon = STATUS_ICONS[app.status] || Clock;
+                  const salaryText = formatSalaryRange(app.salaryMin, app.salaryMax);
+                  const isPending = app.status === 'PENDING';
+                  const isWithdrawing =
+                    withdrawingId != null && String(withdrawingId) === String(app.id);
+
+                  return (
+                    <Card
+                      key={app.id ?? `${app.jobId}-${idx}`}
+                      variant="interactive"
+                      className="flex h-full flex-col justify-between p-5"
+                      aria-label={`Application: ${app.title}`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+                              <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{app.companyName}</span>
+                            </div>
+                            <h2 className="mt-1 truncate text-base font-semibold text-[#0F172A] sm:text-lg">
+                              {app.title}
+                            </h2>
+                          </div>
+
+                          <Badge variant={statusMeta.variant} className="shrink-0">
+                            <StatusIcon className="h-3 w-3" aria-hidden="true" />
+                            <span>{statusMeta.label}</span>
+                          </Badge>
+                        </div>
+
+                        <div className="mt-4 grid grid-cols-1 gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#64748B] sm:grid-cols-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate text-[#0F172A]">{app.location || '—'}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">Applied {formatShortDate(app.appliedAt)}</span>
                           </div>
                           <div>
-                            <span className="text-slate-400">Salary:</span> {salaryText}
+                            <span>Salary: </span>
+                            <span className="font-medium text-[#0F172A]">
+                              {salaryText || 'Not disclosed'}
+                            </span>
                           </div>
                           <div>
-                            <span className="text-slate-400">Experience:</span> {experience}
+                            <span>Experience: </span>
+                            <span className="font-medium text-[#0F172A]">
+                              {app.experience || '—'}
+                            </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="shrink-0">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${badge.className}`}
-                          aria-label={`Status: ${badge.label}`}
-                        >
-                          {badge.label}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 text-sm text-slate-400">
-                      <div>
-                        <span className="text-slate-300">Applied Date:</span> {formatDate(appliedDate)}
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center gap-2">
-<button
-                        type="button"
-                        onClick={() => {
-                          if (!jobId) return;
-                          navigate(`/jobs/${jobId}`);
-                        }}
-                        className="flex-1 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                        aria-label="View Job"
-                      >
-                        View Job
-                      </button>
-
-                      {/* Backend only allows withdrawing PENDING applications. */}
-                      {withdrawSupported &&
-                      String(applicationStatus ?? '').trim().toUpperCase() === 'PENDING' ? (
-                        <button
+                      <div className="mt-4 flex flex-col gap-2 border-t border-[#E2E8F0] pt-4 sm:flex-row sm:items-center">
+                        <Button
                           type="button"
-                          onClick={() => onWithdraw(app)}
-                          className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 font-medium focus:outline-none focus:ring-2 focus:ring-slate-400"
-                          aria-label="Withdraw"
+                          variant="primary"
+                          size="sm"
+                          disabled={!app.jobId}
+                          onClick={() => app.jobId && navigate(`/jobs/${app.jobId}`)}
+                          className="min-h-[38px] flex-1"
+                          aria-label="View Job"
                         >
-                          Withdraw
-                        </button>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-        ) : (
-          <div className="mt-6">
-            <EmptyState title="No Applications Yet" message="You haven't applied for any jobs yet." />
-          </div>
-        )}
-      </div>
+                          View Job
+                        </Button>
+
+                        {withdrawSupported && isPending ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            loading={isWithdrawing}
+                            disabled={Boolean(withdrawingId)}
+                            onClick={() => onWithdraw(app.id)}
+                            className="min-h-[38px]"
+                            aria-label="Withdraw"
+                          >
+                            {isWithdrawing ? 'Withdrawing...' : 'Withdraw'}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </>
+      )}
     </div>
   );
 };
 
 export default React.memo(MyApplications);
-

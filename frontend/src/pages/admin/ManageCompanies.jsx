@@ -1,37 +1,55 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import { toast } from 'react-toastify';
-import { Building2, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Building2, ExternalLink, Globe, MapPin, Search } from 'lucide-react';
 import adminService from '../../services/adminService';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
+import Pagination from '../../components/jobs/Pagination';
+import Alert from '../../components/ui/Alert';
 import Badge from '../../components/ui/Badge';
-import Skeleton from '../../components/ui/Skeleton';
 import Button from '../../components/ui/Button';
-
-const formatDate = (value) => {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-};
+import { Card } from '../../components/ui/Card';
+import EmptyState from '../../components/ui/EmptyState';
+import Input from '../../components/ui/Input';
+import Select from '../../components/ui/Select';
+import Skeleton from '../../components/ui/Skeleton';
+import {
+  extractSectionError,
+  formatShortDate,
+  getSafeExternalUrl,
+} from '../../utils/adminDashboardUtils';
 
 const ManageCompanies = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [companies, setCompanies] = useState([]);
   const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState('createdDesc');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(10);
+
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const load = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     setError('');
     try {
       const data = await adminService.getAdminCompanies();
+      if (!mountedRef.current || seqRef.current !== seq) return;
       setCompanies(Array.isArray(data) ? data : []);
     } catch (e) {
-      const msg = e?.response?.data?.error || e?.message || 'Failed to load companies';
-      setError(msg);
-      toast.error(msg);
+      if (!mountedRef.current || seqRef.current !== seq || e?.status === 401) return;
+      setError(extractSectionError(e, 'Failed to load companies'));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -39,24 +57,45 @@ const ManageCompanies = () => {
     load();
   }, [load]);
 
-  const filtered = useMemo(() => {
+  const filteredAndSorted = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return companies;
-    return companies.filter(
-      (c) =>
-        String(c.name ?? '').toLowerCase().includes(q) ||
-        String(c.industry ?? '').toLowerCase().includes(q) ||
-        String(c.location ?? '').toLowerCase().includes(q)
-    );
-  }, [companies, search]);
+    const list = !q
+      ? companies
+      : companies.filter(
+          (c) =>
+            String(c.name ?? '').toLowerCase().includes(q) ||
+            String(c.industry ?? '').toLowerCase().includes(q) ||
+            String(c.location ?? '').toLowerCase().includes(q) ||
+            String(c.recruiterEmail ?? '').toLowerCase().includes(q)
+        );
+
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      if (sortBy === 'jobsDesc') return Number(b.jobCount ?? 0) - Number(a.jobCount ?? 0);
+      if (sortBy === 'nameAsc') return String(a.name ?? '').localeCompare(String(b.name ?? ''));
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return tb - ta;
+    });
+    return sorted;
+  }, [companies, search, sortBy]);
+
+  const totalElements = filteredAndSorted.length;
+  const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
+  const safePage = Math.min(page, totalPages - 1);
+  const paginatedCompanies = useMemo(
+    () => filteredAndSorted.slice(safePage * pageSize, (safePage + 1) * pageSize),
+    [filteredAndSorted, safePage, pageSize]
+  );
 
   if (loading) {
     return (
-      <div>
-        <Skeleton className="mb-6 h-8 w-64" />
+      <div className="space-y-6" role="status" aria-label="Loading companies">
+        <Skeleton className="h-24 w-full rounded-[12px]" />
+        <Skeleton className="h-20 w-full rounded-[12px]" />
         <div className="space-y-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-16" />
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-16 rounded-[12px]" />
           ))}
         </div>
       </div>
@@ -65,98 +104,212 @@ const ManageCompanies = () => {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-900 bg-red-950/40 p-8 text-center">
-        <h2 className="text-lg font-semibold text-red-100">Error loading companies</h2>
-        <p className="mt-2 text-sm text-red-200">{error}</p>
-        <Button variant="danger" className="mt-4" onClick={load}>
-          Retry
-        </Button>
+      <div className="mx-auto max-w-3xl">
+        <Alert
+          variant="danger"
+          title="Error loading companies"
+          action={
+            <Button variant="outline" size="sm" onClick={load}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       </div>
     );
   }
 
   return (
-    <div>
-      <header className="mb-6">
-        <h1 className="text-2xl font-bold sm:text-3xl">Manage Companies</h1>
-        <p className="mt-1 text-slate-400">All registered recruiting companies.</p>
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+              <Building2 className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <Badge variant="neutral">{companies.length} Registered</Badge>
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            Manage Companies
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Review all registered recruiting organizations, websites, owners, and job counts.
+          </p>
+        </div>
       </header>
 
-      <Card className="mb-5">
-        <CardContent>
-          <div className="relative max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
+      {/* Search & Sort */}
+      <Card className="p-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+          <div className="sm:col-span-8">
+            <Input
+              id="admin-company-search"
+              label="Search Companies"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, industry, or location..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950/60 py-2 pl-10 pr-3 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/40"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Search by name, industry, location, or recruiter email..."
+              leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
-        </CardContent>
+
+          <div className="sm:col-span-4">
+            <Select
+              id="admin-company-sort"
+              label="Sort By"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setPage(0);
+              }}
+              className="min-h-[44px]"
+            >
+              <option value="createdDesc">Newest Registered</option>
+              <option value="jobsDesc">Most Jobs Posted</option>
+              <option value="nameAsc">Company Name (A–Z)</option>
+            </Select>
+          </div>
+        </div>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-indigo-300" />
-            Companies ({filtered.length})
-          </CardTitle>
-          <CardDescription>Total registered companies: {companies.length}</CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Building2 className="h-10 w-10 text-slate-600" />
-              <p className="mt-3 text-sm text-slate-400">No companies found.</p>
-            </div>
-          ) : (
+      {/* Companies Table / Cards */}
+      {totalElements === 0 ? (
+        <EmptyState
+          icon={Building2}
+          title="No companies found"
+          description="No registered companies match your current search filter."
+          actionLabel={search ? 'Clear Search' : undefined}
+          onAction={() => {
+            setSearch('');
+            setPage(0);
+          }}
+        />
+      ) : (
+        <>
+          <Card className="hidden overflow-hidden lg:block">
             <div className="overflow-x-auto">
-              <table className="w-full text-left">
+              <table className="w-full border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-800 text-sm text-slate-400">
-                    <th className="px-5 py-3">Name</th>
-                    <th className="px-5 py-3">Industry</th>
-                    <th className="px-5 py-3">Location</th>
-                    <th className="px-5 py-3">Website</th>
-                    <th className="px-5 py-3">Recruiter</th>
-                    <th className="px-5 py-3">Jobs</th>
-                    <th className="px-5 py-3">Created</th>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                    <th className="px-5 py-3.5">Company</th>
+                    <th className="px-4 py-3.5">Industry</th>
+                    <th className="px-4 py-3.5">Location</th>
+                    <th className="px-4 py-3.5">Website</th>
+                    <th className="px-4 py-3.5">Recruiter</th>
+                    <th className="px-4 py-3.5">Jobs</th>
+                    <th className="px-5 py-3.5 text-right">Registered</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {filtered.map((c) => (
-                    <tr key={c.id} className="border-b border-slate-800/60 last:border-0">
-                      <td className="px-5 py-3 font-medium text-slate-100">{c.name}</td>
-                      <td className="px-5 py-3 text-slate-300">{c.industry || '—'}</td>
-                      <td className="px-5 py-3 text-slate-300">{c.location || '—'}</td>
-                      <td className="px-5 py-3">
-                        {c.website ? (
-                          <a
-                            href={c.website}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-indigo-300 hover:text-indigo-200"
-                          >
-                            Visit
-                          </a>
-                        ) : (
-                          <span className="text-slate-500">—</span>
-                        )}
-                      </td>
-                      <td className="px-5 py-3 text-slate-300">{c.recruiterEmail || '—'}</td>
-                      <td className="px-5 py-3">
-                        <Badge variant="indigo">{c.jobCount}</Badge>
-                      </td>
-                      <td className="px-5 py-3 text-slate-300">{formatDate(c.createdAt)}</td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {paginatedCompanies.map((c) => {
+                    const safeWebsite = getSafeExternalUrl(c.website);
+                    return (
+                      <tr key={c.id} className="hover:bg-[#F8FAFC]">
+                        <td className="px-5 py-4 font-semibold text-[#0F172A]">{c.name}</td>
+                        <td className="px-4 py-4 text-xs text-[#64748B]">{c.industry || '—'}</td>
+                        <td className="px-4 py-4 text-xs text-[#0F172A]">{c.location || '—'}</td>
+                        <td className="px-4 py-4 text-xs">
+                          {safeWebsite ? (
+                            <a
+                              href={safeWebsite}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+                            >
+                              <span>Visit</span>
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          ) : (
+                            <span className="text-[#64748B]">
+                              {c.website ? 'Invalid URL' : '—'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-4 text-xs text-[#64748B]">
+                          {c.recruiterEmail || '—'}
+                        </td>
+                        <td className="px-4 py-4">
+                          <Badge variant="information">{c.jobCount}</Badge>
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-4 text-right text-xs text-[#64748B]">
+                          {formatShortDate(c.createdAt)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </Card>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:hidden">
+            {paginatedCompanies.map((c) => {
+              const safeWebsite = getSafeExternalUrl(c.website);
+              return (
+                <Card key={c.id} className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="truncate text-base font-semibold text-[#0F172A]">{c.name}</h2>
+                      <p className="mt-0.5 truncate text-xs text-[#64748B]">
+                        {c.industry || 'Industry not specified'}
+                      </p>
+                    </div>
+                    <Badge variant="information" className="shrink-0">
+                      {c.jobCount} Jobs
+                    </Badge>
+                  </div>
+
+                  <div className="mt-3 space-y-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#64748B]">
+                    <p className="flex items-center gap-1.5 text-[#0F172A]">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span className="truncate">{c.location || '—'}</span>
+                    </p>
+                    <p className="truncate">Recruiter: {c.recruiterEmail || '—'}</p>
+                    <p className="flex items-center gap-1.5">
+                      <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {safeWebsite ? (
+                        <a
+                          href={safeWebsite}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-[#2563EB]"
+                        >
+                          <span>Visit website</span>
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <span>{c.website ? 'Invalid URL' : '—'}</span>
+                      )}
+                    </p>
+                  </div>
+
+                  <p className="mt-3 text-xs text-[#64748B]">
+                    Registered {formatShortDate(c.createdAt)}
+                  </p>
+                </Card>
+              );
+            })}
+          </div>
+
+          <Pagination
+            variant="light"
+            currentPage={safePage}
+            totalPages={totalPages}
+            pageSize={pageSize}
+            totalElements={totalElements}
+            loading={loading}
+            onPageChange={(nextPage) => setPage(nextPage)}
+            onPageSizeChange={(nextSize) => {
+              setPage(0);
+              setPageSize(nextSize);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };

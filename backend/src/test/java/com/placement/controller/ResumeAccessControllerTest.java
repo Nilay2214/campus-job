@@ -1,18 +1,23 @@
 package com.placement.controller;
 
-import com.placement.entity.Application;
-import com.placement.entity.Job;
 import com.placement.entity.StudentProfile;
 import com.placement.entity.User;
+import com.placement.exception.ResourceNotFoundException;
 import com.placement.repository.ApplicationRepository;
 import com.placement.repository.StudentProfileRepository;
+import com.placement.repository.UserRepository;
+import com.placement.service.FileStorageService;
+import com.placement.service.ResumeAccessService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,22 +27,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Authorization matrix tests for {@link ResumeAccessController}.
- *
- * <p>Verifies the exact access rules:
- * <ul>
- *   <li>STUDENT owner: allowed (their own resume).</li>
- *   <li>STUDENT non-owner: denied (403).</li>
- *   <li>RECRUITER with an application to their own job: allowed.</li>
- *   <li>RECRUITER unrelated (no application to their job): denied (403).</li>
- *   <li>ADMIN: allowed.</li>
- * </ul>
+ * Authorization matrix and file security tests for {@link ResumeAccessService}
+ * and {@link ResumeAccessController}.
  */
 class ResumeAccessControllerTest {
 
@@ -46,24 +42,30 @@ class ResumeAccessControllerTest {
 
     private StudentProfileRepository studentRepo;
     private ApplicationRepository applicationRepo;
+    private UserRepository userRepo;
+    private FileStorageService fileStorageService;
+    private ResumeAccessService resumeAccessService;
     private ResumeAccessController controller;
 
     private User ownerUser;
     private StudentProfile ownerProfile;
+    private String validFilename;
 
     @BeforeEach
     void setUp() throws Exception {
         studentRepo = mock(StudentProfileRepository.class);
         applicationRepo = mock(ApplicationRepository.class);
-        controller = new ResumeAccessController(studentRepo, applicationRepo, tempDir.toString());
+        userRepo = mock(UserRepository.class);
+        fileStorageService = new FileStorageService(tempDir.toString());
+        resumeAccessService = new ResumeAccessService(studentRepo, applicationRepo, userRepo, fileStorageService);
+        controller = new ResumeAccessController(resumeAccessService);
 
-        ownerUser = User.builder().id(1L).email("student@example.com").build();
+        ownerUser = User.builder().id(1L).email("student@example.com").role(User.Role.STUDENT).enabled(true).build();
         ownerProfile = StudentProfile.builder().id(10L).user(ownerUser).build();
 
-        // Write a real resume file so successful access can actually serve it.
-        String filename = "a1b2c3d4e5f60718293a4b5c6d7e8f90.pdf";
-        Files.write(tempDir.resolve(filename), new byte[]{ '%', 'P', 'D', 'F', '-', '1', '.', '7' });
-        ownerProfile.setResumeUrl("/uploads/resumes/" + filename);
+        validFilename = "a1b2c3d4e5f60718293a4b5c6d7e8f90.pdf";
+        Files.write(tempDir.resolve(validFilename), new byte[]{'%', 'P', 'D', 'F', '-', '1', '.', '7'});
+        ownerProfile.setResumeUrl("/uploads/resumes/" + validFilename);
     }
 
     @AfterEach
@@ -71,19 +73,58 @@ class ResumeAccessControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    private void authenticate(String username, String role) {
+    private void authenticate(User user) {
+        when(userRepo.findByEmail(user.getEmail())).thenReturn(Optional.of(user));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
-                        username,
+                        user.getEmail(),
                         null,
-                        List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                        List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))));
     }
 
-@Test
-    void ownerStudent_canDownloadOwnResume() throws Exception {
-        // The authenticated STUDENT is the profile owner.
-        authenticate("student@example.com", "STUDENT");
-        when(studentRepo.findById(10L)).thenReturn(Optional.of(ownerProfile));
+    @Test
+    void ownerStudent_canDownloadOwnResume_withSafePdfHeaders() {
+        authenticate(ownerUser);
+        when(studentRepo.findWithUserById(10L)).thenReturn(Optional.of(ownerProfile));
+
+        ResponseEntity<Resource> resp = controller.getResume(10L);
+
+        assertEquals(HttpStatus.OK, resp.getStatusCode());
+        assertNotNull(resp.getBody());
+        assertEquals(MediaType.APPLICATION_PDF, resp.getHeaders().getContentType());
+        String disposition = resp.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
+        assertNotNull(disposition);
+        assertTrue(disposition.startsWith("attachment;"), "Resume downloads must use Content-Disposition: attachment");
+        assertTrue(disposition.contains(validFilename));
+        assertFalse(disposition.contains("/") || disposition.contains("\\"));
+        assertEquals("nosniff", resp.getHeaders().getFirst("X-Content-Type-Options"));
+    }
+
+    @Test
+    void otherStudent_cannotDownloadResume_forbidden() {
+        User otherStudent = User.builder().id(99L).email("other@example.com").role(User.Role.STUDENT).enabled(true).build();
+        authenticate(otherStudent);
+        when(studentRepo.findWithUserById(10L)).thenReturn(Optional.of(ownerProfile));
+
+        assertThrows(AccessDeniedException.class, () -> controller.getResume(10L));
+    }
+
+    @Test
+    void unrelatedRecruiter_cannotDownloadResume_forbidden() {
+        User recruiter = User.builder().id(2L).email("recruiter@example.com").role(User.Role.RECRUITER).enabled(true).build();
+        authenticate(recruiter);
+        when(studentRepo.findWithUserById(10L)).thenReturn(Optional.of(ownerProfile));
+        when(applicationRepo.existsByStudentIdAndJobRecruiterId(10L, 2L)).thenReturn(false);
+
+        assertThrows(AccessDeniedException.class, () -> controller.getResume(10L));
+    }
+
+    @Test
+    void authorizedRecruiter_canDownloadResume() {
+        User recruiter = User.builder().id(2L).email("recruiter@example.com").role(User.Role.RECRUITER).enabled(true).build();
+        authenticate(recruiter);
+        when(studentRepo.findWithUserById(10L)).thenReturn(Optional.of(ownerProfile));
+        when(applicationRepo.existsByStudentIdAndJobRecruiterId(10L, 2L)).thenReturn(true);
 
         ResponseEntity<Resource> resp = controller.getResume(10L);
 
@@ -92,39 +133,10 @@ class ResumeAccessControllerTest {
     }
 
     @Test
-    void otherStudent_cannotDownloadResume_forbidden() throws Exception {
-        // A different student tries to access the owner's resume.
-        authenticate("other@example.com", "STUDENT");
-        when(studentRepo.findById(10L)).thenReturn(Optional.of(ownerProfile));
-        when(applicationRepo.findByStudent(ownerProfile)).thenReturn(List.of());
-
-        ResponseEntity<Resource> resp = controller.getResume(10L);
-
-        assertEquals(HttpStatus.FORBIDDEN, resp.getStatusCode());
-    }
-
-    @Test
-    void unrelatedRecruiter_cannotDownloadResume_forbidden() throws Exception {
-        // A recruiter with no application to their own job for this student.
-        authenticate("recruiter@example.com", "RECRUITER");
-        when(studentRepo.findById(10L)).thenReturn(Optional.of(ownerProfile));
-        when(applicationRepo.findByStudent(ownerProfile)).thenReturn(List.of());
-
-        ResponseEntity<Resource> resp = controller.getResume(10L);
-
-        assertEquals(HttpStatus.FORBIDDEN, resp.getStatusCode());
-    }
-
-    @Test
-    void authorizedRecruiter_canDownloadResume() throws Exception {
-        // A recruiter who owns a job this student applied to.
-        authenticate("recruiter@example.com", "RECRUITER");
-        when(studentRepo.findById(10L)).thenReturn(Optional.of(ownerProfile));
-
-        User recruiter = User.builder().id(2L).email("recruiter@example.com").build();
-        Job job = Job.builder().id(5L).recruiter(recruiter).build();
-        Application app = Application.builder().id(7L).student(ownerProfile).job(job).build();
-        when(applicationRepo.findByStudent(ownerProfile)).thenReturn(List.of(app));
+    void admin_canDownloadAnyResume() {
+        User admin = User.builder().id(3L).email("admin@example.com").role(User.Role.ADMIN).enabled(true).build();
+        authenticate(admin);
+        when(studentRepo.findWithUserById(10L)).thenReturn(Optional.of(ownerProfile));
 
         ResponseEntity<Resource> resp = controller.getResume(10L);
 
@@ -133,42 +145,35 @@ class ResumeAccessControllerTest {
     }
 
     @Test
-    void admin_canDownloadAnyResume() throws Exception {
-        authenticate("admin@example.com", "ADMIN");
-        when(studentRepo.findById(10L)).thenReturn(Optional.of(ownerProfile));
-
-        ResponseEntity<Resource> resp = controller.getResume(10L);
-
-        assertEquals(HttpStatus.OK, resp.getStatusCode());
-        assertNotNull(resp.getBody());
-    }
-
-@Test
-    void missingProfile_returnsNotFound() throws Exception {
-        authenticate("admin@example.com", "ADMIN");
+    void missingProfile_returnsNotFound() {
+        User admin = User.builder().id(3L).email("admin@example.com").role(User.Role.ADMIN).enabled(true).build();
+        authenticate(admin);
+        when(studentRepo.findWithUserById(9999L)).thenReturn(Optional.empty());
         when(studentRepo.findById(9999L)).thenReturn(Optional.empty());
 
-        ResponseEntity<Resource> resp = controller.getResume(9999L);
-
-        assertEquals(HttpStatus.NOT_FOUND, resp.getStatusCode());
+        assertThrows(ResourceNotFoundException.class, () -> controller.getResume(9999L));
     }
 
     @Test
-    void profileWithoutResume_returnsNotFound() throws Exception {
-        authenticate("student@example.com", "STUDENT");
+    void profileWithoutResume_returnsNotFound() {
+        authenticate(ownerUser);
         StudentProfile noResume = StudentProfile.builder().id(11L).user(ownerUser).resumeUrl("").build();
-        when(studentRepo.findById(11L)).thenReturn(Optional.of(noResume));
+        when(studentRepo.findWithUserById(11L)).thenReturn(Optional.of(noResume));
 
-        ResponseEntity<Resource> resp = controller.getResume(11L);
-
-        assertEquals(HttpStatus.NOT_FOUND, resp.getStatusCode());
+        assertThrows(ResourceNotFoundException.class, () -> controller.getResume(11L));
     }
 
     @Test
-    void fakeConstructorParam_keepsRepoMockValid() {
-        // Guards against accidental reliance on a non-injectable constructor.
-        assertNotNull(controller);
-        assertNotNull(studentRepo);
-        assertNotNull(applicationRepo);
+    void pathTraversalResumeUrl_rejectedAsNotFoundWithoutExposingPaths() {
+        authenticate(ownerUser);
+        StudentProfile traversalProfile = StudentProfile.builder()
+                .id(12L)
+                .user(ownerUser)
+                .resumeUrl("/uploads/resumes/../../etc/passwd")
+                .build();
+        when(studentRepo.findWithUserById(12L)).thenReturn(Optional.of(traversalProfile));
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class, () -> controller.getResume(12L));
+        assertEquals("Resume not found", ex.getMessage());
     }
 }

@@ -12,7 +12,6 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
-import OAuthCallbackPage from './pages/OAuthCallbackPage';
 import NotFound from './pages/NotFound';
 
 // Route-based code splitting (React.lazy). Each group is a separate chunk.
@@ -48,12 +47,12 @@ import { useAuth } from './context/AuthContext';
 // Suspense fallback shown while a lazy route chunk loads.
 const RouteFallback = () => (
   <div
-    className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-3 text-slate-300"
+    className="min-h-screen bg-white flex flex-col items-center justify-center gap-3 text-[#64748B]"
     role="status"
     aria-live="polite"
   >
     <Spinner />
-    <span className="text-sm">Loading...</span>
+    <span className="text-sm font-medium">Loading...</span>
   </div>
 );
 
@@ -96,7 +95,6 @@ const App = () => {
         {/* Auth (outside Layout, eager for first paint) */}
         <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
         <Route path="/register" element={<PublicOnlyRoute><RegisterPage /></PublicOnlyRoute>} />
-        <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
@@ -225,7 +223,7 @@ const App = () => {
         {/* Unknown routes -> NotFound */}
         <Route path="*" element={<NotFound />} />
       </Routes>
-      <ToastContainer />
+      <ToastContainer position="top-right" theme="light" />
     </>
   );
 };

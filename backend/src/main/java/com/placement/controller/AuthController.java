@@ -5,6 +5,8 @@ import com.placement.dto.ForgotPasswordRequest;
 import com.placement.dto.LoginRequest;
 import com.placement.dto.RegisterRequest;
 import com.placement.dto.ResetPasswordRequest;
+import com.placement.security.ClientIpResolver;
+import com.placement.service.AuthRateLimitService;
 import com.placement.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -13,9 +15,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -26,6 +30,8 @@ public class AuthController {
 
     private final AuthService authService;
     private final com.placement.service.FirebaseTokenVerifier firebaseTokenVerifier;
+    private final AuthRateLimitService authRateLimitService;
+    private final ClientIpResolver clientIpResolver;
 
     @PostMapping("/register")
     @Operation(
@@ -45,7 +51,10 @@ public class AuthController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(example = "{\"error\":\"Unauthorized\",\"message\":\"Authentication required\"}")))
     })
-public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<AuthResponse> register(
+            @Valid @RequestBody RegisterRequest request,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkRegistrationIpLimit(clientIpResolver.resolve(httpRequest));
         return ResponseEntity.ok(authService.register(request));
     }
 
@@ -67,54 +76,38 @@ public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(example = "{\"error\":\"Invalid email or password\"}")))
     })
-public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<AuthResponse> login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkLoginIpLimit(clientIpResolver.resolve(httpRequest));
         return ResponseEntity.ok(authService.login(request));
-    }
-
-    @PostMapping("/google")
-    @Operation(
-            summary = "Google OAuth / OIDC authentication",
-            description = "Authenticates or registers a user via Google verified identity and returns a standard JWT token, role, and success message."
-    )
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Google authentication successful",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = AuthResponse.class))),
-            @ApiResponse(responseCode = "400", description = "Invalid request body or missing email",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"error\":\"Email is required for OAuth login\"}"))),
-            @ApiResponse(responseCode = "401", description = "Account is disabled",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"error\":\"Account is disabled. Please contact administrator.\"}")))
-    })
-    public ResponseEntity<AuthResponse> googleLogin(@Valid @RequestBody com.placement.dto.GoogleAuthRequest request) {
-        return ResponseEntity.ok(authService.processOAuthPostLogin(
-                request.getEmail(),
-                request.getFullName(),
-                request.getGoogleId(),
-                "GOOGLE"
-        ));
     }
 
     @PostMapping("/firebase")
     @Operation(
             summary = "Firebase Google authentication",
-            description = "Cryptographically verifies a Firebase ID token, resolves or registers user (as STUDENT if new, or preserves existing role), checks disabled status, and returns a standard Campus Job JWT."
+            description = "Cryptographically verifies a Firebase ID token, enforces verified email, resolves or registers user (as STUDENT if new, or preserves existing role), checks disabled status, and returns a standard Campus Job JWT."
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Firebase authentication successful",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = AuthResponse.class))),
-            @ApiResponse(responseCode = "400", description = "Invalid request body or invalid/expired Firebase ID token",
+            @ApiResponse(responseCode = "400", description = "Invalid request body or missing Firebase ID token",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"error\":\"Invalid or expired Firebase ID token\"}"))),
-            @ApiResponse(responseCode = "401", description = "Account is disabled or unauthenticated",
+                            schema = @Schema(example = "{\"idToken\":\"Firebase ID token is required\"}"))),
+            @ApiResponse(responseCode = "401", description = "Invalid/expired token, unverified email, or disabled account",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"error\":\"Account is disabled. Please contact administrator.\"}")))
+                            schema = @Schema(example = "{\"error\":\"Invalid email or password\"}")))
     })
-    public ResponseEntity<AuthResponse> firebaseLogin(@Valid @RequestBody com.placement.dto.FirebaseLoginRequest request) {
+    public ResponseEntity<AuthResponse> firebaseLogin(
+            @Valid @RequestBody com.placement.dto.FirebaseLoginRequest request,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkFirebaseLoginIpLimit(clientIpResolver.resolve(httpRequest));
         com.placement.service.FirebaseTokenVerifier.FirebaseUserData userData =
                 firebaseTokenVerifier.verifyToken(request.getIdToken());
+        if (userData == null || !userData.emailVerified()) {
+            throw new BadCredentialsException("Firebase account email is not verified");
+        }
         return ResponseEntity.ok(authService.processOAuthPostLogin(
                 userData.email(),
                 userData.name(),
@@ -135,11 +128,14 @@ public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest reque
             @ApiResponse(responseCode = "400", description = "Invalid phone number format",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(example = "{\"error\":\"Invalid phone number format\"}"))),
-            @ApiResponse(responseCode = "409", description = "Cooldown active or rate limit reached",
+            @ApiResponse(responseCode = "429", description = "Cooldown active or rate limit reached",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"error\":\"Please wait 45 seconds before requesting another OTP.\"}")))
+                            schema = @Schema(example = "{\"error\":\"Please wait 45 seconds before requesting another OTP.\",\"retryAfterSeconds\":45}")))
     })
-    public ResponseEntity<Object> requestMobileOtp(@Valid @RequestBody com.placement.dto.MobileOtpRequest request) {
+    public ResponseEntity<Object> requestMobileOtp(
+            @Valid @RequestBody com.placement.dto.MobileOtpRequest request,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkOtpRequestIpLimit(clientIpResolver.resolve(httpRequest));
         String message = authService.requestMobileOtp(request.getPhoneNumber());
         return ResponseEntity.ok(java.util.Map.of("message", message));
     }
@@ -158,9 +154,16 @@ public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest reque
                             schema = @Schema(example = "{\"error\":\"Invalid phone number or OTP format\"}"))),
             @ApiResponse(responseCode = "401", description = "Invalid OTP, expired OTP, or account disabled",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"error\":\"Invalid OTP code. 2 attempts remaining.\"}")))
+                            schema = @Schema(example = "{\"error\":\"Invalid OTP code. 2 attempts remaining.\"}"))),
+            @ApiResponse(responseCode = "429", description = "Too many OTP verification attempts",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(example = "{\"error\":\"Too many OTP verification attempts. Please try again later.\"}")))
     })
-    public ResponseEntity<AuthResponse> verifyMobileOtp(@Valid @RequestBody com.placement.dto.MobileOtpVerifyRequest request) {
+    public ResponseEntity<AuthResponse> verifyMobileOtp(
+            @Valid @RequestBody com.placement.dto.MobileOtpVerifyRequest request,
+            HttpServletRequest httpRequest) {
+        String normalizedPhone = authService.normalizePhoneNumber(request.getPhoneNumber());
+        authRateLimitService.checkOtpVerifyLimit(clientIpResolver.resolve(httpRequest), normalizedPhone);
         return ResponseEntity.ok(authService.verifyMobileOtp(request.getPhoneNumber(), request.getOtp()));
     }
 
@@ -177,9 +180,15 @@ public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest reque
                             schema = @Schema(example = "{\"message\":\"If that email address is registered, a password reset link has been sent.\"}"))),
             @ApiResponse(responseCode = "400", description = "Invalid request body",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"email\":\"must not be blank\"}")))
+                            schema = @Schema(example = "{\"email\":\"must not be blank\"}"))),
+            @ApiResponse(responseCode = "429", description = "Too many password reset requests",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(example = "{\"error\":\"Too many password reset requests. Please try again later.\"}")))
     })
-    public ResponseEntity<Object> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+    public ResponseEntity<Object> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkForgotPasswordLimit(clientIpResolver.resolve(httpRequest), request.getEmail());
         String message = authService.requestPasswordReset(request.getEmail());
         return ResponseEntity.ok(java.util.Map.of("message", message));
     }
@@ -196,9 +205,15 @@ public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest reque
                             schema = @Schema(example = "{\"message\":\"Password reset successful. You can now log in with your new password.\"}"))),
             @ApiResponse(responseCode = "400", description = "Invalid, expired, or already-used token; or weak password",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(example = "{\"error\":\"Invalid or expired reset token\"}")))
+                            schema = @Schema(example = "{\"error\":\"Invalid or expired reset token\"}"))),
+            @ApiResponse(responseCode = "429", description = "Too many password reset attempts",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(example = "{\"error\":\"Too many password reset attempts. Please try again later.\"}")))
     })
-    public ResponseEntity<Object> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+    public ResponseEntity<Object> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkResetPasswordIpLimit(clientIpResolver.resolve(httpRequest));
         String message = authService.resetPassword(request.getToken(), request.getNewPassword());
         return ResponseEntity.ok(java.util.Map.of("message", message));
     }

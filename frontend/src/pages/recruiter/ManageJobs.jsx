@@ -1,27 +1,44 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
 import { toast } from 'react-toastify';
-
 import {
-  deleteRecruiterJob,
-  getRecruiterJobs,
-} from '../../services/recruiterJobService';
-
-import LoadingSkeleton from '../../components/jobs/LoadingSkeleton';
-import ErrorState from '../../components/jobs/ErrorState';
-import EmptyState from '../../components/jobs/EmptyState';
+  Briefcase,
+  Calendar,
+  Edit3,
+  ExternalLink,
+  MapPin,
+  PlusCircle,
+  Search,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { deleteRecruiterJob, getRecruiterJobs } from '../../services/recruiterJobService';
 import Pagination from '../../components/jobs/Pagination';
+import Alert from '../../components/ui/Alert';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import EmptyState from '../../components/ui/EmptyState';
+import Input from '../../components/ui/Input';
+import Select from '../../components/ui/Select';
+import Skeleton from '../../components/ui/Skeleton';
+import {
+  extractSectionError,
+  formatSalaryRange,
+  formatShortDate,
+  getJobStatusMeta,
+} from '../../utils/recruiterDashboardUtils';
 
-const statusOptions = [
-  { value: 'ACTIVE', label: 'ACTIVE' },
-  { value: 'CLOSED', label: 'CLOSED' },
-  { value: 'DRAFT', label: 'DRAFT' },
+const STATUS_OPTIONS = [
+  { value: '', label: 'All Statuses' },
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'CLOSED', label: 'Closed' },
+  { value: 'DRAFT', label: 'Draft' },
 ];
 
-const sortOptions = [
+const SORT_OPTIONS = [
   { value: 'createdAt', label: 'Newest' },
-  { value: 'deadline', label: 'Oldest (deadline)' },
+  { value: 'deadline', label: 'Deadline' },
   { value: 'salaryMin', label: 'Salary' },
   { value: 'title', label: 'Title' },
 ];
@@ -29,347 +46,465 @@ const sortOptions = [
 const ManageJobs = () => {
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
   const [jobsPage, setJobsPage] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
-  // Query controls
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
   const [sortBy, setSortBy] = useState('createdAt');
   const [direction, setDirection] = useState('desc');
   const [status, setStatus] = useState('ACTIVE');
-
   const [searchTitle, setSearchTitle] = useState('');
+  const [appliedTitle, setAppliedTitle] = useState('');
 
-  const queryParams = useMemo(() => {
-    const params = {
-      page,
-      size,
-      sortBy,
-      direction,
-    };
-
-    if (status) params.status = status;
-    if (searchTitle.trim()) params.title = searchTitle.trim();
-
-    return params;
-  }, [page, size, sortBy, direction, status, searchTitle]);
-
-  const fetchJobs = async () => {
-    setLoading(true);
-    setError('');
-
-    const res = await getRecruiterJobs(queryParams);
-    setJobsPage(res ?? null);
-  };
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
 
   useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      try {
-        await fetchJobs();
-      } catch (e) {
-        if (cancelled) return;
-        const msg =
-          e?.response?.data?.message ||
-          e?.response?.data?.error ||
-          e?.message ||
-          'Failed to load jobs';
-        setError(msg);
-        setJobsPage(null);
-        toast.error(msg);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const queryParams = useMemo(() => {
+    const params = { page, size, sortBy, direction };
+    if (status) params.status = status;
+    if (appliedTitle.trim()) params.title = appliedTitle.trim();
+    return params;
+  }, [page, size, sortBy, direction, status, appliedTitle]);
+
+  const fetchJobs = useCallback(async () => {
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setError('');
+    try {
+      const res = await getRecruiterJobs(queryParams);
+      if (!mountedRef.current || seqRef.current !== seq) return;
+      setJobsPage(res ?? null);
+    } catch (e) {
+      if (!mountedRef.current || seqRef.current !== seq || e?.status === 401) return;
+      const msg = extractSectionError(e, 'Failed to load jobs');
+      setError(msg);
+      setJobsPage(null);
+    } finally {
+      if (mountedRef.current && seqRef.current === seq) {
+        setLoading(false);
+      }
+    }
   }, [queryParams]);
+
+  useEffect(() => {
+    fetchJobs();
+  }, [fetchJobs]);
 
   const jobs = jobsPage?.content ?? [];
   const totalPages = jobsPage?.totalPages ?? 0;
   const totalElements = jobsPage?.totalElements ?? 0;
 
-  const onDelete = async (jobId) => {
-    if (!jobId) return;
+  const applySearch = () => {
+    setPage(0);
+    setAppliedTitle(searchTitle);
+  };
 
+  const onDelete = async (jobId) => {
+    if (!jobId || deletingId) return;
     const confirmed = window.confirm('Are you sure you want to delete this job?');
     if (!confirmed) return;
 
-    setLoading(true);
+    setDeletingId(jobId);
     setError('');
-
     try {
       await deleteRecruiterJob(jobId);
+      if (!mountedRef.current) return;
       toast.success('Job deleted successfully');
       await fetchJobs();
     } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to delete job';
-      setError(msg);
-      toast.error(msg);
+      if (e?.status !== 401) {
+        const msg = extractSectionError(e, 'Failed to delete job');
+        toast.error(msg);
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setDeletingId(null);
+      }
     }
-  };
-
-  const resetToFirstPage = () => {
-    setPage(0);
-  };
-
-  const applySearch = () => {
-    resetToFirstPage();
-  };
-
-  const handleRetry = async () => {
-    setError('');
-    try {
-      await fetchJobs();
-    } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to load jobs';
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const renderJobRow = (job) => {
-    const jobId = job?.id ?? job?.jobId;
-
-    const salaryMin = job?.salaryMin;
-    const salaryMax = job?.salaryMax;
-    const salaryText = Number.isFinite(Number(salaryMin)) || Number.isFinite(Number(salaryMax))
-      ? `${salaryMin ?? '—'} - ${salaryMax ?? '—'}`
-      : '—';
-
-    const createdAt = job?.createdAt ?? job?.postedAt ?? job?.created_date;
-    const createdText = createdAt
-      ? new Date(createdAt).toLocaleDateString('en-GB', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        })
-      : '—';
-
-    const applicationsCount = job?.applicationsCount ?? job?.appliedCount ?? job?.applications ?? null;
-
-    return (
-      <tr key={jobId ?? job?.title} className="border-t border-slate-800">
-        <td className="px-4 py-3">
-          <div className="font-medium text-slate-50">{job?.title ?? '—'}</div>
-          <div className="text-sm text-slate-400">{job?.company?.name ?? job?.companyName ?? '—'}</div>
-        </td>
-        <td className="px-4 py-3 text-sm text-slate-300">{job?.location ?? '—'}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{job?.experience ?? '—'}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{job?.employmentType ?? '—'}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{job?.workMode ?? '—'}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{salaryText}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">
-          {applicationsCount != null ? String(applicationsCount) : '—'}
-        </td>
-        <td className="px-4 py-3">
-          <span className="inline-flex items-center rounded-full border border-slate-800 px-3 py-1 text-xs text-slate-200 bg-slate-800">
-            {job?.status ?? 'ACTIVE'}
-          </span>
-        </td>
-        <td className="px-4 py-3 text-sm text-slate-300">{createdText}</td>
-        <td className="px-4 py-3">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <button
-              type="button"
-              onClick={() => navigate(`/recruiter/jobs/${jobId}`)}
-              className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-              aria-label="View"
-            >
-              View
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate(`/recruiter/jobs/${jobId}/edit`)}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 font-medium focus:outline-none focus:ring-2 focus:ring-slate-400"
-              aria-label="Edit"
-            >
-              Edit
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate(`/recruiter/jobs/${jobId}/applications`)}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 font-medium focus:outline-none focus:ring-2 focus:ring-slate-400"
-              aria-label="Applicants"
-            >
-              Applicants
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onDelete(jobId)}
-              className="px-3 py-2 rounded-lg bg-red-900/30 hover:bg-red-900/40 text-red-100 font-medium focus:outline-none focus:ring-2 focus:ring-red-300"
-              aria-label="Delete"
-            >
-              Delete
-            </button>
-          </div>
-        </td>
-      </tr>
-    );
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 p-4 sm:p-6">
-      <div className="max-w-6xl mx-auto">
-        <header className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold">Manage Jobs</h1>
-          <p className="text-slate-300 mt-1">Search, filter, sort, and manage your posted jobs.</p>
-        </header>
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 md:flex-row md:items-center md:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+              <Briefcase className="h-4 w-4" aria-hidden="true" />
+            </span>
+            {!loading && !error ? <Badge variant="neutral">{totalElements} Jobs</Badge> : null}
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            Manage Jobs
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Search, filter, update, and track applicants across your posted jobs.
+          </p>
+        </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-4 sm:p-5">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-            <div className="md:col-span-2">
-              <label htmlFor="searchTitle" className="block text-sm text-slate-300 font-medium">
-                Search by Job Title
-              </label>
-              <input
-                id="searchTitle"
-                value={searchTitle}
-                onChange={(e) => setSearchTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') applySearch();
-                }}
-                className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                aria-label="Search job title"
-                placeholder="e.g., Software Engineer"
-              />
-            </div>
+        <Button
+          type="button"
+          variant="primary"
+          onClick={() => navigate('/recruiter/jobs/new')}
+          className="min-h-[42px] w-full shrink-0 md:w-auto"
+        >
+          <PlusCircle className="h-4 w-4" aria-hidden="true" />
+          <span>Post New Job</span>
+        </Button>
+      </header>
 
-            <div>
-              <label htmlFor="status" className="block text-sm text-slate-300 font-medium">
-                Status
-              </label>
-              <select
-                id="status"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value);
-                  resetToFirstPage();
-                }}
-                className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                aria-label="Filter status"
-              >
-                {statusOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+      {/* Filters & Search */}
+      <Card className="p-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
+          <div className="md:col-span-5">
+            <Input
+              id="searchTitle"
+              label="Search by Job Title"
+              value={searchTitle}
+              onChange={(e) => setSearchTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') applySearch();
+              }}
+              aria-label="Search job title"
+              placeholder="e.g., Software Engineer"
+              leftIcon={<Search className="h-4 w-4" />}
+            />
+          </div>
 
-            <div>
-              <label htmlFor="sortBy" className="block text-sm text-slate-300 font-medium">
-                Sort
-              </label>
-              <select
-                id="sortBy"
-                value={sortBy}
-                onChange={(e) => {
-                  setSortBy(e.target.value);
-                  setDirection(e.target.value === 'title' ? 'asc' : 'desc');
-                  resetToFirstPage();
-                }}
-                className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                aria-label="Sort by"
-              >
-                {sortOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="md:col-span-3">
+            <Select
+              id="status"
+              label="Status"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(0);
+              }}
+              aria-label="Filter status"
+              className="min-h-[44px]"
+            >
+              {STATUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </div>
 
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={applySearch}
-                className="w-full rounded-lg px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                aria-label="Apply search"
-              >
-                Search
-              </button>
-            </div>
+          <div className="md:col-span-2">
+            <Select
+              id="sortBy"
+              label="Sort By"
+              value={sortBy}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSortBy(next);
+                setDirection(next === 'title' ? 'asc' : 'desc');
+                setPage(0);
+              }}
+              aria-label="Sort by"
+              className="min-h-[44px]"
+            >
+              {SORT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="md:col-span-2">
+            <Button
+              type="button"
+              variant="primary"
+              onClick={applySearch}
+              disabled={loading}
+              aria-label="Apply search"
+              className="min-h-[44px] w-full"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+              <span>Search</span>
+            </Button>
           </div>
         </div>
+      </Card>
 
-        <div className="mt-6">
-          {loading ? (
-            <LoadingSkeleton count={8} />
-          ) : error ? (
-            <ErrorState
-              title="Error loading jobs"
-              message={error}
-              loading={loading}
-              onRetry={handleRetry}
-            />
-          ) : jobs.length === 0 ? (
-            <EmptyState title="No Jobs Posted" message="Create your first job posting." />
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="min-w-[900px] w-full text-left">
-                  <thead>
-                    <tr className="text-slate-300 text-sm">
-                      <th className="px-4 py-3">Job Title</th>
-                      <th className="px-4 py-3">Location</th>
-                      <th className="px-4 py-3">Experience</th>
-                      <th className="px-4 py-3">Employment</th>
-                      <th className="px-4 py-3">Work Mode</th>
-                      <th className="px-4 py-3">Salary</th>
-                      <th className="px-4 py-3">Applications</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Created</th>
-                      <th className="px-4 py-3">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>{jobs.map(renderJobRow)}</tbody>
-                </table>
-              </div>
-
-              <div className="mt-6">
-                <Pagination
-                  currentPage={page}
-                  totalPages={totalPages}
-                  pageSize={size}
-                  totalElements={totalElements}
-                  loading={loading}
-                  onPageChange={(nextPage) => setPage(nextPage)}
-                  onPageSizeChange={(nextSize) => {
-                    setPage(0);
-                    setSize(nextSize);
-                  }}
-                />
-              </div>
-            </>
-          )}
+      {/* Content */}
+      {loading ? (
+        <div className="space-y-3" role="status" aria-label="Loading recruiter jobs">
+          {[1, 2, 3, 4].map((idx) => (
+            <Skeleton key={idx} className="h-24 w-full rounded-[12px]" />
+          ))}
         </div>
-      </div>
+      ) : error ? (
+        <Alert
+          variant="danger"
+          title="Error loading jobs"
+          action={
+            <Button variant="outline" size="sm" onClick={fetchJobs}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      ) : jobs.length === 0 ? (
+        <EmptyState
+          icon={Briefcase}
+          title="No Jobs Posted"
+          description={
+            status || appliedTitle
+              ? 'No jobs match your current search or status filter.'
+              : 'Create your first job posting to start receiving student applications.'
+          }
+          actionLabel="Post New Job"
+          onAction={() => navigate('/recruiter/jobs/new')}
+        />
+      ) : (
+        <>
+          {/* Desktop Table */}
+          <Card className="hidden overflow-hidden lg:block">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                    <th className="px-5 py-3.5">Job Title</th>
+                    <th className="px-4 py-3.5">Location</th>
+                    <th className="px-4 py-3.5">Type &amp; Mode</th>
+                    <th className="px-4 py-3.5">Salary</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-4 py-3.5">Created</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {jobs.map((job) => {
+                    const jobId = job?.id ?? job?.jobId;
+                    const statusMeta = getJobStatusMeta(job?.status);
+                    const salaryText =
+                      formatSalaryRange(job?.salaryMin, job?.salaryMax) || 'Not disclosed';
+                    const isActiveJob =
+                      String(job?.status ?? 'ACTIVE').trim().toUpperCase() === 'ACTIVE';
+                    const isDeletingThis =
+                      deletingId != null && String(deletingId) === String(jobId);
+
+                    return (
+                      <tr key={jobId ?? job?.title} className="hover:bg-[#F8FAFC]">
+                        <td className="px-5 py-4">
+                          <p className="font-semibold text-[#0F172A]">{job?.title ?? '—'}</p>
+                          <p className="mt-0.5 text-xs text-[#64748B]">
+                            {job?.company?.name ?? job?.companyName ?? 'Company'}
+                            {job?.experience ? ` · Exp: ${job.experience}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-4 py-4 text-xs font-medium text-[#0F172A]">
+                          {job?.location ?? '—'}
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="flex flex-wrap gap-1.5">
+                            {job?.employmentType ? (
+                              <Badge variant="information">{job.employmentType}</Badge>
+                            ) : null}
+                            {job?.workMode ? (
+                              <Badge variant="neutral">{job.workMode}</Badge>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4 text-xs font-semibold text-[#172554]">
+                          {salaryText}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4 text-xs text-[#64748B]">
+                          {formatShortDate(job?.createdAt ?? job?.postedAt)}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            {isActiveJob ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={!jobId}
+                                onClick={() => navigate(`/jobs/${jobId}`)}
+                                aria-label="View"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>View</span>
+                              </Button>
+                            ) : null}
+
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={!jobId}
+                              onClick={() => navigate(`/recruiter/jobs/${jobId}/edit`)}
+                              aria-label="Edit"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Edit</span>
+                            </Button>
+
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              disabled={!jobId}
+                              onClick={() => navigate(`/recruiter/jobs/${jobId}/applications`)}
+                              aria-label="Applicants"
+                            >
+                              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Applicants</span>
+                            </Button>
+
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              loading={isDeletingThis}
+                              disabled={!jobId || Boolean(deletingId)}
+                              onClick={() => onDelete(jobId)}
+                              aria-label="Delete"
+                            >
+                              {!isDeletingThis ? (
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : null}
+                              <span>Delete</span>
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          {/* Mobile & Tablet Card Grid */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:hidden">
+            {jobs.map((job) => {
+              const jobId = job?.id ?? job?.jobId;
+              const statusMeta = getJobStatusMeta(job?.status);
+              const salaryText = formatSalaryRange(job?.salaryMin, job?.salaryMax) || 'Not disclosed';
+              const isActiveJob =
+                String(job?.status ?? 'ACTIVE').trim().toUpperCase() === 'ACTIVE';
+              const isDeletingThis = deletingId != null && String(deletingId) === String(jobId);
+
+              return (
+                <Card key={jobId ?? job?.title} className="flex flex-col justify-between p-5">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="truncate text-base font-semibold text-[#0F172A]">
+                          {job?.title ?? '—'}
+                        </h2>
+                        <p className="mt-0.5 truncate text-xs text-[#64748B]">
+                          {job?.company?.name ?? job?.companyName ?? 'Company'}
+                        </p>
+                      </div>
+                      <Badge variant={statusMeta.variant} className="shrink-0">
+                        {statusMeta.label}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {job?.employmentType ? (
+                        <Badge variant="information">{job.employmentType}</Badge>
+                      ) : null}
+                      {job?.workMode ? <Badge variant="neutral">{job.workMode}</Badge> : null}
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-2 gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#64748B]">
+                      <span className="flex items-center gap-1 truncate text-[#0F172A]">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+                        <span className="truncate">{job?.location ?? '—'}</span>
+                      </span>
+                      <span className="truncate font-semibold text-[#172554]">{salaryText}</span>
+                      <span className="flex items-center gap-1 truncate">
+                        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{formatShortDate(job?.createdAt ?? job?.postedAt)}</span>
+                      </span>
+                      <span className="truncate">Exp: {job?.experience || '—'}</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-4">
+                    {isActiveJob ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!jobId}
+                        onClick={() => navigate(`/jobs/${jobId}`)}
+                      >
+                        View
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!jobId}
+                      onClick={() => navigate(`/recruiter/jobs/${jobId}/edit`)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={!jobId}
+                      onClick={() => navigate(`/recruiter/jobs/${jobId}/applications`)}
+                      className="flex-1"
+                    >
+                      Applicants
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      loading={isDeletingThis}
+                      disabled={!jobId || Boolean(deletingId)}
+                      onClick={() => onDelete(jobId)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+
+          <Pagination
+            variant="light"
+            currentPage={page}
+            totalPages={totalPages}
+            pageSize={size}
+            totalElements={totalElements}
+            loading={loading}
+            onPageChange={(nextPage) => setPage(nextPage)}
+            onPageSizeChange={(nextSize) => {
+              setPage(0);
+              setSize(nextSize);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };
 
 export default React.memo(ManageJobs);
-

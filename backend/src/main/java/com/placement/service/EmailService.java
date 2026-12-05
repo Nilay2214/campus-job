@@ -1,12 +1,17 @@
 package com.placement.service;
 
+import com.placement.exception.ServiceUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+
+import java.util.Arrays;
 
 /**
  * Email delivery abstraction.
@@ -23,6 +28,12 @@ public class EmailService {
     private final JavaMailSender mailSender;
     private final boolean emailEnabled;
     private final String fromEmail;
+    private Environment environment;
+
+    @Autowired(required = false)
+    public void setEnvironment(Environment environment) {
+        this.environment = environment;
+    }
 
     public EmailService(
             @Value("${spring.mail.host:}") String mailHost,
@@ -64,7 +75,11 @@ public class EmailService {
                 + "Campus Job Team\n";
 
         if (!emailEnabled || mailSender == null) {
-            log.info("[DEVELOPMENT SIMULATION] Password reset email simulated for {}. Reset link: {}", to, resetLink);
+            if (isProdProfile()) {
+                log.error("Password reset email aborted in production: SMTP delivery is not configured.");
+                throw new ServiceUnavailableException("Password reset email service is currently unavailable.");
+            }
+            log.info("[DEVELOPMENT SIMULATION] Password reset email simulated (SMTP unconfigured; reset link suppressed from logs).");
             return;
         }
 
@@ -80,7 +95,11 @@ public class EmailService {
      */
     public void sendPlainText(String to, String subject, String body) {
         if (!emailEnabled || mailSender == null) {
-            log.info("[DEVELOPMENT SIMULATION] Email delivery simulated; would have sent '{}' to {}", subject, to);
+            if (isProdProfile()) {
+                log.error("Email delivery aborted in production: SMTP delivery is not configured.");
+                return;
+            }
+            log.info("[DEVELOPMENT SIMULATION] Email delivery simulated for subject '{}'.", subject);
             return;
         }
         try {
@@ -90,13 +109,25 @@ public class EmailService {
             message.setSubject(subject);
             message.setText(body);
             mailSender.send(message);
-            log.info("Successfully sent email with subject '{}' to {}", subject, to);
+            log.info("Successfully sent email with subject '{}'.", subject);
         } catch (MailException ex) {
-            log.error("Failed to send email with subject '{}' to {}: {}", subject, to, ex.getMessage());
+            log.error("Failed to send email with subject '{}': {}", subject, ex.getMessage());
         }
     }
 
     public boolean isEmailEnabled() {
         return emailEnabled;
+    }
+
+    public boolean isProductionWithoutEmail() {
+        return isProdProfile() && (!emailEnabled || mailSender == null);
+    }
+
+    private boolean isProdProfile() {
+        if (environment == null || environment.getActiveProfiles() == null) {
+            return false;
+        }
+        return Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(p -> "prod".equalsIgnoreCase(p));
     }
 }

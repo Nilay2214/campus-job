@@ -1,18 +1,23 @@
 package com.placement.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Abstraction over file storage for resumes.
@@ -36,6 +41,9 @@ private static final String UPLOAD_PREFIX = "/uploads/resumes/";
     // Maximum resume size (5 MB). Enforced server-side in addition to the servlet multipart limit,
     // so a request can never slip through with an oversized file even if servlet config changes.
     private static final long MAX_RESUME_BYTES = 5L * 1024L * 1024L;
+
+    // Strictly allow safe single-segment PDF filenames.
+    private static final Pattern SAFE_PDF_FILENAME = Pattern.compile("^[A-Za-z0-9._-]+\\.pdf$");
 
     private final Path rootLocation;
 
@@ -86,7 +94,7 @@ private static final String UPLOAD_PREFIX = "/uploads/resumes/";
             Path target = rootLocation.resolve(filename).normalize();
 
             // Guard against path traversal (defense in depth; filename is generated so this is safe).
-            if (!target.toString().startsWith(rootLocation.toString())) {
+            if (!target.startsWith(rootLocation) || !rootLocation.equals(target.getParent())) {
                 throw new IllegalArgumentException("Invalid file path");
             }
 
@@ -114,18 +122,8 @@ private static final String UPLOAD_PREFIX = "/uploads/resumes/";
      * @param resumeUrl public URL path returned by {@link #store(MultipartFile)}
      */
     public void delete(String resumeUrl) {
-        if (resumeUrl == null || resumeUrl.isBlank()) {
-            return;
-        }
-
-        String filename = resumeUrl.substring(resumeUrl.lastIndexOf('/') + 1);
-        if (filename.isBlank() || filename.contains("..")) {
-            return;
-        }
-
-        Path target = rootLocation.resolve(filename).normalize();
-        // Guard against path traversal (defense in depth).
-        if (!target.toString().startsWith(rootLocation.toString())) {
+        Path target = resolveSafeStoredPath(resumeUrl).orElse(null);
+        if (target == null) {
             return;
         }
 
@@ -136,6 +134,51 @@ private static final String UPLOAD_PREFIX = "/uploads/resumes/";
             // The DB reference is still cleared by the caller.
         }
     }
+
+    /**
+     * Safely resolve and load a stored PDF resume resource.
+     * Rejects path traversal, encoded paths, backslashes, and missing/non-regular files.
+     */
+    public Optional<LoadedResume> loadAsResource(String resumeUrl) {
+        Path target = resolveSafeStoredPath(resumeUrl).orElse(null);
+        if (target == null || !Files.exists(target) || !Files.isRegularFile(target) || !Files.isReadable(target)) {
+            return Optional.empty();
+        }
+        try {
+            Resource resource = new UrlResource(target.toUri());
+            if (!resource.exists() || !resource.isReadable()) {
+                return Optional.empty();
+            }
+            String safeFilename = target.getFileName().toString().replaceAll("[^A-Za-z0-9._-]", "_");
+            return Optional.of(new LoadedResume(resource, safeFilename));
+        } catch (MalformedURLException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<Path> resolveSafeStoredPath(String resumeUrl) {
+        if (resumeUrl == null || resumeUrl.isBlank()) {
+            return Optional.empty();
+        }
+        String trimmed = resumeUrl.trim();
+        if (trimmed.contains("..") || trimmed.contains("\\") || trimmed.contains("%") || trimmed.indexOf('\0') >= 0) {
+            return Optional.empty();
+        }
+        if (!trimmed.startsWith(UPLOAD_PREFIX)) {
+            return Optional.empty();
+        }
+        String filename = trimmed.substring(UPLOAD_PREFIX.length());
+        if (!SAFE_PDF_FILENAME.matcher(filename).matches()) {
+            return Optional.empty();
+        }
+        Path target = rootLocation.resolve(filename).normalize();
+        if (!target.startsWith(rootLocation) || !rootLocation.equals(target.getParent())) {
+            return Optional.empty();
+        }
+        return Optional.of(target);
+    }
+
+    public record LoadedResume(Resource resource, String filename) {}
 
     /**
      * Reads the first bytes of the uploaded file and checks they match the PDF magic header.

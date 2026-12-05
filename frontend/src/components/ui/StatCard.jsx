@@ -10,18 +10,29 @@ import { Card } from './Card';
  * @param {React.ReactNode} [props.icon]
  * @param {string} [props.iconClass]
  * @param {string} [props.hint]
+ * @param {string} [props.sub]
  */
-const StatCard = ({ title, value = 0, icon, iconClass = 'text-indigo-300', hint }) => {
+const StatCard = ({
+  title,
+  value = 0,
+  icon,
+  iconClass = 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+  hint,
+  sub,
+}) => {
+  const subtitle = hint ?? sub;
   return (
-    <Card className="p-5 transition hover:border-slate-700">
+    <Card variant="stat" className="transition-colors duration-150 hover:border-slate-300">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm text-slate-400">{title}</p>
-          <p className="mt-2 text-3xl font-bold text-slate-50">{value ?? 0}</p>
-          {hint ? <p className="mt-1 text-xs text-slate-500">{hint}</p> : null}
+          <p className="truncate text-sm font-medium text-[#64748B]">{title}</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-[#0F172A]">{value ?? 0}</p>
+          {subtitle ? <p className="mt-1 text-xs text-[#64748B]">{subtitle}</p> : null}
         </div>
         {icon ? (
-          <div className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-950 border border-slate-800 ${iconClass}`}>
+          <div
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-[10px] border ${iconClass}`}
+          >
             {icon}
           </div>
         ) : null}

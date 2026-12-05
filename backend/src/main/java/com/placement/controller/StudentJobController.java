@@ -190,10 +190,16 @@ public class StudentJobController {
             @RequestParam(defaultValue = "0") Integer pageNumber,
             @Parameter(description = "Page size (1-100)", example = "10")
             @RequestParam(defaultValue = "10") Integer pageSize) {
-        
+        if (pageNumber == null || pageNumber < 0) {
+            throw new IllegalArgumentException("pageNumber must be >= 0");
+        }
+        if (pageSize == null || pageSize <= 0 || pageSize > 100) {
+            throw new IllegalArgumentException("pageSize must be between 1 and 100");
+        }
+
         log.info("Fetching active jobs - page: {}, size: {}", pageNumber, pageSize);
         Page<JobDTO> jobs = jobService.getActiveJobs(pageNumber, pageSize);
-        
+
         return ResponseEntity.ok(jobs);
     }
 }

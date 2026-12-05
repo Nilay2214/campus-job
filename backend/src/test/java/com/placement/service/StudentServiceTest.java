@@ -1,5 +1,6 @@
 package com.placement.service;
 
+import com.placement.dto.StudentProfileDTO;
 import com.placement.dto.StudentProfileRequest;
 import com.placement.entity.StudentProfile;
 import com.placement.entity.User;
@@ -56,21 +57,29 @@ class StudentServiceTest {
     }
 
     @Test
-    void getStudentProfile_whenProfileExists_returnsProfile() {
+    void getStudentProfile_whenProfileExists_returnsProfileDTO() {
         User user = User.builder()
                 .email(email)
                 .build();
 
-        StudentProfile expected = StudentProfile.builder().user(user).build();
+        StudentProfile expected = StudentProfile.builder()
+                .id(12L)
+                .user(user)
+                .fullName("Alice")
+                .resumeUrl("/uploads/resumes/a.pdf")
+                .build();
 
         when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
-        when(studentProfileRepository.findByUser(user)).thenReturn(Optional.of(expected));
+        when(studentProfileRepository.findWithUserByUser(user)).thenReturn(Optional.of(expected));
 
-        StudentProfile actual = studentService.getProfile();
+        StudentProfileDTO actual = studentService.getProfile();
 
-        assertSame(expected, actual);
+        assertEquals(12L, actual.getId());
+        assertEquals(email, actual.getEmail());
+        assertEquals("Alice", actual.getFullName());
+        assertEquals("/uploads/resumes/a.pdf", actual.getResumeUrl());
         verify(userRepository).findByEmail(email);
-        verify(studentProfileRepository).findByUser(user);
+        verify(studentProfileRepository).findWithUserByUser(user);
     }
 
     @Test
@@ -80,42 +89,41 @@ class StudentServiceTest {
                 .build();
 
         when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
+        when(studentProfileRepository.findWithUserByUser(user)).thenReturn(Optional.empty());
         when(studentProfileRepository.findByUser(user)).thenReturn(Optional.empty());
 
-        // Return the same instance passed to save so assertions can verify it.
         when(studentProfileRepository.save(any(StudentProfile.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        StudentProfile actual = studentService.getProfile();
+        StudentProfileDTO actual = studentService.getProfile();
 
-        assertSame(user, actual.getUser());
-        assertEquals(null, actual.getFullName());
+        assertEquals(email, actual.getEmail());
+        assertNull(actual.getFullName());
+        assertNull(actual.getResumeUrl());
 
-        // Confirm the auto-created profile was persisted exactly once.
         ArgumentCaptor<StudentProfile> profileCaptor = ArgumentCaptor.forClass(StudentProfile.class);
         verify(studentProfileRepository).save(profileCaptor.capture());
         assertSame(user, profileCaptor.getValue().getUser());
-
-        verify(userRepository).findByEmail(email);
-        verify(studentProfileRepository).findByUser(user);
     }
 
     @Test
-    void saveOrUpdateProfile_whenProfileExists_updatesAndSavesProfile() {
+    void saveOrUpdateProfile_whenProfileExists_updatesFieldsAndPreservesResumeAndOmittedFields() {
         User user = User.builder()
                 .email(email)
                 .build();
 
-        StudentProfile existing = StudentProfile.builder().user(user).build();
+        StudentProfile existing = StudentProfile.builder()
+                .id(5L)
+                .user(user)
+                .department("CSE")
+                .resumeUrl("/uploads/resumes/trusted-resume.pdf")
+                .build();
 
         StudentProfileRequest request = new StudentProfileRequest();
         request.setFullName("Alice");
         request.setPhone("1234567890");
-
-        request.setDepartment("CSE");
         request.setBranch("AI");
         request.setCgpa("8.7");
-request.setResumeUrl("http://example.com/resume.pdf");
         request.setSkills("Java,SQL");
         request.setGraduationYear("2025");
         request.setLinkedInUrl("https://linkedin.com/in/alice");
@@ -123,14 +131,18 @@ request.setResumeUrl("http://example.com/resume.pdf");
         request.setPortfolioUrl("https://alice.dev");
         request.setAddress("Bangalore");
         request.setAboutMe("I love building software");
+        // department intentionally omitted (null) to verify partial update preservation
 
         when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
-        when(studentProfileRepository.findByUser(user)).thenReturn(Optional.of(existing));
+        when(studentProfileRepository.findWithUserByUser(user)).thenReturn(Optional.of(existing));
         when(studentProfileRepository.save(existing)).thenReturn(existing);
 
-        StudentProfile result = studentService.saveOrUpdateProfile(request);
+        StudentProfileDTO result = studentService.saveOrUpdateProfile(request);
 
-        assertSame(existing, result);
+        assertEquals(5L, result.getId());
+        assertEquals(email, result.getEmail());
+        assertEquals("/uploads/resumes/trusted-resume.pdf", result.getResumeUrl());
+        assertEquals("CSE", result.getDepartment());
 
         ArgumentCaptor<StudentProfile> profileCaptor = ArgumentCaptor.forClass(StudentProfile.class);
         verify(studentProfileRepository).save(profileCaptor.capture());
@@ -141,7 +153,7 @@ request.setResumeUrl("http://example.com/resume.pdf");
         assertEquals("CSE", saved.getDepartment());
         assertEquals("AI", saved.getBranch());
         assertEquals("8.7", saved.getCgpa());
-assertEquals("http://example.com/resume.pdf", saved.getResumeUrl());
+        assertEquals("/uploads/resumes/trusted-resume.pdf", saved.getResumeUrl());
         assertEquals("Java,SQL", saved.getSkills());
         assertEquals("2025", saved.getGraduationYear());
         assertEquals("https://linkedin.com/in/alice", saved.getLinkedInUrl());
@@ -152,42 +164,40 @@ assertEquals("http://example.com/resume.pdf", saved.getResumeUrl());
     }
 
     @Test
-    void saveOrUpdateProfile_whenProfileDoesNotExist_createsAndSavesProfile() {
+    void saveOrUpdateProfile_whenProfileDoesNotExist_createsAndSavesProfileWithoutResumeUrl() {
         User user = User.builder()
                 .email(email)
                 .build();
 
         when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
+        when(studentProfileRepository.findWithUserByUser(user)).thenReturn(Optional.empty());
         when(studentProfileRepository.findByUser(user)).thenReturn(Optional.empty());
 
-        // Capture the newly created profile instance
         when(studentProfileRepository.save(any(StudentProfile.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         StudentProfileRequest request = new StudentProfileRequest();
         request.setFullName("Bob");
-        request.setPhone("456");
+        request.setPhone("9876543210");
         request.setDepartment("IT");
         request.setBranch("Networking");
         request.setCgpa("7.1");
-
-        request.setResumeUrl("http://example.com/resume2.pdf");
         request.setSkills("AWS");
         request.setGraduationYear("2026");
 
-        StudentProfile result = studentService.saveOrUpdateProfile(request);
+        StudentProfileDTO result = studentService.saveOrUpdateProfile(request);
 
         ArgumentCaptor<StudentProfile> profileCaptor = ArgumentCaptor.forClass(StudentProfile.class);
         verify(studentProfileRepository).save(profileCaptor.capture());
 
         StudentProfile saved = profileCaptor.getValue();
-        assertSame(saved, result);
+        assertEquals(email, result.getEmail());
         assertEquals(user, saved.getUser());
         assertEquals("Bob", saved.getFullName());
-        assertEquals("456", saved.getPhone());
+        assertEquals("9876543210", saved.getPhone());
         assertEquals("IT", saved.getDepartment());
         assertEquals("Networking", saved.getBranch());
         assertEquals("7.1", saved.getCgpa());
-        assertEquals("http://example.com/resume2.pdf", saved.getResumeUrl());
+        assertNull(saved.getResumeUrl());
         assertEquals("AWS", saved.getSkills());
         assertEquals("2026", saved.getGraduationYear());
     }

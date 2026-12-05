@@ -69,7 +69,7 @@ class RecruiterServiceTest {
         Long companyId = 10L;
 
         User recruiter = User.builder().id(1L).email(email).build();
-        Company company = Company.builder().id(companyId).build();
+        Company company = Company.builder().id(companyId).recruiter(recruiter).build();
 
         JobRequest request = new JobRequest();
         request.setCompanyId(companyId);
@@ -89,7 +89,7 @@ class RecruiterServiceTest {
         request.setStatus(null);
 
         when(userRepository.findByEmail(email)).thenReturn(Optional.of(recruiter));
-        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        when(companyRepository.findByIdAndRecruiter(companyId, recruiter)).thenReturn(Optional.of(company));
 
         when(jobRepository.save(any(Job.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(mapperService.jobToDetailDTO(any(Job.class))).thenAnswer(invocation -> {
@@ -267,5 +267,48 @@ Page<JobDTO> result = recruiterService.listJobs(page, size, "createdAt", "desc",
 
         recruiterService.deleteJob(jobId);
         verify(jobRepository).delete(job);
+    }
+
+    @Test
+    void createJob_whenCompanyOwnedByAnotherRecruiter_throwsResourceNotFoundAndDoesNotSave() {
+        User recruiter = User.builder().id(1L).email(email).build();
+        JobRequest request = new JobRequest();
+        request.setCompanyId(999L);
+        request.setTitle("Unauthorized Job");
+
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(recruiter));
+        when(companyRepository.findByIdAndRecruiter(999L, recruiter)).thenReturn(Optional.empty());
+
+        assertThrows(com.placement.exception.ResourceNotFoundException.class,
+                () -> recruiterService.createJob(request));
+        verify(jobRepository, never()).save(any(Job.class));
+    }
+
+    @Test
+    void updateJob_whenJobOwnedByAnotherRecruiter_throwsResourceNotFound() {
+        User recruiter = User.builder().id(1L).email(email).build();
+        User otherRecruiter = User.builder().id(2L).email("other@example.com").build();
+        Job foreignJob = Job.builder().id(55L).recruiter(otherRecruiter).build();
+
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(recruiter));
+        when(jobRepository.findById(55L)).thenReturn(Optional.of(foreignJob));
+
+        assertThrows(com.placement.exception.ResourceNotFoundException.class,
+                () -> recruiterService.updateJob(55L, new JobRequest()));
+        verify(jobRepository, never()).save(any(Job.class));
+    }
+
+    @Test
+    void deleteJob_whenJobOwnedByAnotherRecruiter_throwsResourceNotFound() {
+        User recruiter = User.builder().id(1L).email(email).build();
+        User otherRecruiter = User.builder().id(2L).email("other@example.com").build();
+        Job foreignJob = Job.builder().id(56L).recruiter(otherRecruiter).build();
+
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(recruiter));
+        when(jobRepository.findById(56L)).thenReturn(Optional.of(foreignJob));
+
+        assertThrows(com.placement.exception.ResourceNotFoundException.class,
+                () -> recruiterService.deleteJob(56L));
+        verify(jobRepository, never()).delete(any(Job.class));
     }
 }

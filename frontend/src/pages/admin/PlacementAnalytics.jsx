@@ -1,216 +1,623 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart,
+  Award,
+  BarChart3,
+  Briefcase,
+  Building2,
+  FileText,
+  RefreshCw,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
   Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
+  BarChart,
+  CartesianGrid,
   Cell,
   Legend,
-  CartesianGrid,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
-import { toast } from 'react-toastify';
-import { BarChart3, TrendingUp } from 'lucide-react';
 import adminService from '../../services/adminService';
-import StatCard from '../../components/ui/StatCard';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
-import Skeleton from '../../components/ui/Skeleton';
+import Alert from '../../components/ui/Alert';
+import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import EmptyState from '../../components/ui/EmptyState';
+import Skeleton from '../../components/ui/Skeleton';
+import StatCard from '../../components/ui/StatCard';
+import { extractSectionError } from '../../utils/adminDashboardUtils';
 
-const COLORS = ['#6366f1', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const monthLabel = (m) => {
-  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return names[(m || 1) - 1] || String(m);
+const STATUS_COLORS = {
+  PENDING: '#D97706',
+  SHORTLISTED: '#2563EB',
+  SELECTED: '#16A34A',
+  REJECTED: '#DC2626',
 };
 
-const PlacementAnalytics = () => {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [data, setData] = useState(null);
+const FALLBACK_CHART_COLORS = ['#2563EB', '#16A34A', '#172554', '#D97706', '#64748B'];
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await adminService.getAdminAnalytics();
-      setData(res);
-    } catch (e) {
-      const msg = e?.response?.data?.error || e?.message || 'Failed to load analytics';
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+const formatMonthLabel = (year, month) => {
+  const mIdx = Number(month) - 1;
+  const monthName = MONTH_NAMES[mIdx] || String(month || '');
+  return year ? `${monthName} ${year}` : monthName;
+};
 
-  useEffect(() => {
-    load();
-  }, [load]);
+const formatEnumLabel = (value) =>
+  String(value || 'Unknown')
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
 
-  if (loading) {
-    return (
-      <div>
-        <Skeleton className="mb-6 h-8 w-64" />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-72" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-2xl border border-red-900 bg-red-950/40 p-8 text-center">
-        <h2 className="text-lg font-semibold text-red-100">Error loading analytics</h2>
-        <p className="mt-2 text-sm text-red-200">{error}</p>
-        <Button variant="danger" className="mt-4" onClick={load}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
-  const applicationsByStatus = data?.applicationsByStatus || {};
-  const statusData = Object.entries(applicationsByStatus).map(([name, value]) => ({ name, value }));
-
-  const applicationsByMonth = (data?.applicationsByMonth || []).map((m) => ({
-    name: `${m.year}-${monthLabel(m.month)}`,
-    applications: m.count,
-  }));
-  const placementsByMonth = (data?.placementsByMonth || []).map((m) => ({
-    name: `${m.year}-${monthLabel(m.month)}`,
-    placements: m.count,
-  }));
-  const userGrowth = (data?.userGrowth || []).map((m) => ({
-    name: `${m.year}-${monthLabel(m.month)}`,
-    users: m.count,
-  }));
-  const topCompanies = data?.topCompanies || [];
-  const jobsByType = data?.jobsByType || {};
-  const jobsTypeData = Object.entries(jobsByType).map(([name, value]) => ({ name, value }));
-
-  const mergedMonthly = [...applicationsByMonth, ...placementsByMonth, ...userGrowth];
-  const monthKeys = [...new Set(mergedMonthly.map((d) => d.name))].slice(0, 12);
-
+const LightTooltip = ({ active, payload, label }) => {
+  if (!active || !payload?.length) return null;
   return (
-    <div>
-      <header className="mb-6">
-        <h1 className="text-2xl font-bold sm:text-3xl">Placement Analytics</h1>
-        <p className="mt-1 text-slate-400">Platform-wide placement insights.</p>
-      </header>
-
-      <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard title="Applications by Status" value={Object.keys(statusData).length} sub="status categories" />
-        <StatCard title="Top Companies" value={topCompanies.length} sub="highest hiring" />
-        <StatCard title="Job Types" value={Object.keys(jobsTypeData).length} sub="employment modes" />
-      </section>
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <BarChart3 className="h-5 w-5 text-indigo-300" />
-              Applications by Month
-            </CardTitle>
-            <CardDescription>Monthly application volume</CardDescription>
-          </CardHeader>
-          <CardContent className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={applicationsByMonth}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="name" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} />
-                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 8 }} />
-                <Bar dataKey="applications" fill="#6366f1" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-emerald-300" />
-              Placements by Month
-            </CardTitle>
-            <CardDescription>Monthly placement trends</CardDescription>
-          </CardHeader>
-          <CardContent className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={placementsByMonth}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="name" stroke="#64748b" fontSize={12} />
-                <YAxis stroke="#64748b" fontSize={12} />
-                <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 8 }} />
-                <Bar dataKey="placements" fill="#10b981" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Applications by Status</CardTitle>
-            <CardDescription>Distribution across statuses</CardDescription>
-          </CardHeader>
-          <CardContent className="h-72">
-            {statusData.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-sm text-slate-500">No data</div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={statusData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} label>
-                    {statusData.map((_, i) => (
-                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 8 }} />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Top Hiring Companies</CardTitle>
-            <CardDescription>Companies with most job postings and applications</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {topCompanies.length === 0 ? (
-              <div className="flex h-40 items-center justify-center text-sm text-slate-500">No data</div>
-            ) : (
-              <div className="space-y-3">
-                {topCompanies.map((c, index) => (
-                  <div
-                    key={c.companyId || `${c.companyName}-${index}`}
-                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-3"
-                  >
-                    <div className="font-medium text-slate-100">{c.companyName}</div>
-                    <div className="flex items-center gap-4 text-sm">
-                      <span className="text-slate-400">
-                        <span className="font-semibold text-indigo-300">{c.jobCount}</span> jobs
-                      </span>
-                      <span className="text-slate-400">
-                        <span className="font-semibold text-emerald-300">{c.applicationCount}</span> apps
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+    <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-3 py-2 shadow-md">
+      {label ? <p className="mb-1 text-xs font-semibold text-[#0F172A]">{label}</p> : null}
+      <div className="space-y-1">
+        {payload.map((entry, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-4 text-xs">
+            <span className="flex items-center gap-1.5 text-[#64748B]">
+              <span
+                className="inline-block h-2 w-2 rounded-full"
+                style={{ backgroundColor: entry.color || '#2563EB' }}
+              />
+              <span>{entry.name}</span>
+            </span>
+            <span className="font-semibold tabular-nums text-[#0F172A]">{entry.value ?? 0}</span>
+          </div>
+        ))}
       </div>
     </div>
   );
 };
 
-export default React.memo(PlacementAnalytics);
+const PlacementAnalytics = () => {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadAnalytics = useCallback(async ({ isRefresh = false } = {}) => {
+    const seq = ++seqRef.current;
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setError('');
+    try {
+      const res = await adminService.getAdminAnalytics();
+      if (!mountedRef.current || seqRef.current !== seq) return;
+      setData(res || {});
+    } catch (err) {
+      if (!mountedRef.current || seqRef.current !== seq) return;
+      if (err?.status === 401) return;
+      setError(extractSectionError(err, 'Failed to load placement analytics'));
+    } finally {
+      if (mountedRef.current && seqRef.current === seq) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
+
+  const statusData = useMemo(() => {
+    const map = data?.applicationsByStatus || {};
+    return Object.entries(map).map(([key, value], idx) => ({
+      rawKey: key,
+      name: formatEnumLabel(key),
+      value: Number(value) || 0,
+      color: STATUS_COLORS[key] || FALLBACK_CHART_COLORS[idx % FALLBACK_CHART_COLORS.length],
+    }));
+  }, [data]);
+
+  const monthlyComparison = useMemo(() => {
+    const byKey = new Map();
+    const upsert = (list, field) => {
+      (list || []).forEach((item) => {
+        const y = Number(item?.year) || 0;
+        const m = Number(item?.month) || 0;
+        const sortKey = y * 100 + m;
+        const id = `${y}-${String(m).padStart(2, '0')}`;
+        if (!byKey.has(id)) {
+          byKey.set(id, {
+            id,
+            sortKey,
+            label: formatMonthLabel(y, m),
+            applications: 0,
+            placements: 0,
+          });
+        }
+        byKey.get(id)[field] = Number(item?.count) || 0;
+      });
+    };
+    upsert(data?.applicationsByMonth, 'applications');
+    upsert(data?.placementsByMonth, 'placements');
+    return Array.from(byKey.values()).sort((a, b) => a.sortKey - b.sortKey);
+  }, [data]);
+
+  const userGrowthData = useMemo(() => {
+    return (data?.userGrowth || [])
+      .map((item) => {
+        const y = Number(item?.year) || 0;
+        const m = Number(item?.month) || 0;
+        return {
+          sortKey: y * 100 + m,
+          label: formatMonthLabel(y, m),
+          users: Number(item?.count) || 0,
+        };
+      })
+      .sort((a, b) => a.sortKey - b.sortKey);
+  }, [data]);
+
+  const jobsByTypeData = useMemo(() => {
+    const map = data?.jobsByType || {};
+    return Object.entries(map)
+      .map(([key, value]) => ({
+        name: formatEnumLabel(key),
+        count: Number(value) || 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [data]);
+
+  const topCompanies = useMemo(() => {
+    return Array.isArray(data?.topCompanies) ? data.topCompanies : [];
+  }, [data]);
+
+  const maxCompanyApplications = useMemo(() => {
+    return topCompanies.reduce((max, c) => Math.max(max, Number(c?.applicationCount) || 0), 1);
+  }, [topCompanies]);
+
+  const kpis = useMemo(() => {
+    const totalApplications = statusData.reduce((acc, s) => acc + s.value, 0);
+    const selectedPlacements =
+      statusData.find((s) => s.rawKey === 'SELECTED')?.value ?? 0;
+    const selectionRate =
+      totalApplications > 0 ? Math.round((selectedPlacements / totalApplications) * 100) : 0;
+    const totalJobs = jobsByTypeData.reduce((acc, j) => acc + j.count, 0);
+    const totalUsersTracked = userGrowthData.reduce((acc, u) => acc + u.users, 0);
+
+    return [
+      {
+        title: 'Total Applications',
+        value: totalApplications,
+        hint: 'Across all application stages',
+        icon: <FileText className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+      },
+      {
+        title: 'Selected Placements',
+        value: selectedPlacements,
+        hint: `${selectionRate}% overall selection rate`,
+        icon: <Award className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+      },
+      {
+        title: 'Jobs Tracked',
+        value: totalJobs,
+        hint: `Across ${jobsByTypeData.length} job type${jobsByTypeData.length === 1 ? '' : 's'}`,
+        icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
+      },
+      {
+        title: 'Monthly Signups',
+        value: totalUsersTracked,
+        hint: `${topCompanies.length} top hiring employers`,
+        icon: <Users className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
+      },
+    ];
+  }, [statusData, jobsByTypeData, userGrowthData, topCompanies]);
+
+  if (loading) {
+    return (
+      <div className="space-y-6" role="status" aria-label="Loading placement analytics">
+        <Skeleton className="h-24 w-full rounded-[12px]" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-28 rounded-[12px]" />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <Skeleton className="h-80 rounded-[12px] lg:col-span-7" />
+          <Skeleton className="h-80 rounded-[12px] lg:col-span-5" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#2563EB]">
+            <BarChart3 className="h-4 w-4" aria-hidden="true" />
+            <span>Admin Analytics</span>
+          </div>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A]">
+            Placement Analytics
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Monthly application volume, confirmed placements, user growth, and employer engagement.
+          </p>
+        </div>
+
+        <Button
+          variant="outline"
+          size="sm"
+          loading={refreshing}
+          onClick={() => loadAnalytics({ isRefresh: true })}
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          <span>Refresh</span>
+        </Button>
+      </header>
+
+      {error ? (
+        <Alert
+          variant="danger"
+          title="Unable to load placement analytics"
+          action={
+            <Button variant="outline" size="sm" onClick={() => loadAnalytics()}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      ) : null}
+
+      <section aria-label="Analytics key metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {kpis.map((item) => (
+          <StatCard
+            key={item.title}
+            title={item.title}
+            value={item.value}
+            hint={item.hint}
+            icon={item.icon}
+            iconClass={item.iconClass}
+          />
+        ))}
+      </section>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Monthly Applications & Placements */}
+        <Card className="p-5 sm:p-6 lg:col-span-7">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#0F172A]">
+                Monthly Applications &amp; Placements
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Monthly application submissions vs. confirmed student selections
+              </p>
+            </div>
+            <Badge variant="information">{monthlyComparison.length} months</Badge>
+          </div>
+
+          {monthlyComparison.length === 0 ? (
+            <EmptyState
+              icon={TrendingUp}
+              title="No monthly trend data yet"
+              description="Application and placement trends will appear as students apply to jobs."
+            />
+          ) : (
+            <div className="min-w-0">
+              <ResponsiveContainer width="100%" height={264}>
+                <BarChart data={monthlyComparison} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    axisLine={{ stroke: '#E2E8F0' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip content={<LightTooltip />} />
+                  <Legend wrapperStyle={{ fontSize: '12px', color: '#64748B' }} />
+                  <Bar
+                    dataKey="applications"
+                    name="Applications"
+                    fill="#2563EB"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={36}
+                  />
+                  <Bar
+                    dataKey="placements"
+                    name="Placements"
+                    fill="#16A34A"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={36}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+
+        {/* Applications by Status */}
+        <Card className="p-5 sm:p-6 lg:col-span-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#0F172A]">
+                Applications by Status
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Current stage breakdown across all student submissions
+              </p>
+            </div>
+          </div>
+
+          {statusData.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title="No application status data"
+              description="Status distributions appear once applications are recorded."
+            />
+          ) : (
+            <div className="space-y-4">
+              <div className="min-w-0">
+                <ResponsiveContainer width="100%" height={220}>
+                  <PieChart>
+                    <Pie
+                      data={statusData}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={84}
+                      paddingAngle={2}
+                    >
+                      {statusData.map((entry) => (
+                        <Cell key={entry.rawKey} fill={entry.color} stroke="#FFFFFF" strokeWidth={2} />
+                      ))}
+                    </Pie>
+                    <Tooltip content={<LightTooltip />} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-t border-[#E2E8F0] pt-3">
+                {statusData.map((entry) => (
+                  <div
+                    key={entry.rawKey}
+                    className="flex items-center justify-between rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs"
+                  >
+                    <span className="flex items-center gap-2 font-medium text-[#0F172A]">
+                      <span
+                        className="inline-block h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: entry.color }}
+                      />
+                      <span>{entry.name}</span>
+                    </span>
+                    <span className="font-semibold tabular-nums text-[#0F172A]">{entry.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* User Growth */}
+        <Card className="p-5 sm:p-6 lg:col-span-6">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#0F172A]">User Registration Growth</h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Monthly new student, recruiter, and admin account registrations
+              </p>
+            </div>
+          </div>
+
+          {userGrowthData.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="No user growth history"
+              description="Monthly registration metrics will appear here."
+            />
+          ) : (
+            <div className="min-w-0">
+              <ResponsiveContainer width="100%" height={240}>
+                <AreaChart data={userGrowthData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="userGrowthFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#172554" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="#172554" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    axisLine={{ stroke: '#E2E8F0' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip content={<LightTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="users"
+                    name="New Users"
+                    stroke="#172554"
+                    strokeWidth={2}
+                    fill="url(#userGrowthFill)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+
+        {/* Jobs by Employment Type */}
+        <Card className="p-5 sm:p-6 lg:col-span-6">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#0F172A]">Jobs by Employment Type</h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Distribution of campus postings by employment category
+              </p>
+            </div>
+          </div>
+
+          {jobsByTypeData.length === 0 ? (
+            <EmptyState
+              icon={Briefcase}
+              title="No job categories found"
+              description="Job type distribution appears once employers publish roles."
+            />
+          ) : (
+            <div className="min-w-0">
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={jobsByTypeData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    axisLine={{ stroke: '#E2E8F0' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip content={<LightTooltip />} />
+                  <Bar
+                    dataKey="count"
+                    name="Jobs"
+                    fill="#2563EB"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={44}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Top Companies Leaderboard */}
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-1 border-b border-[#E2E8F0] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>
+            <h2 className="text-base font-semibold text-[#0F172A]">Top Hiring Companies</h2>
+            <p className="text-xs text-[#64748B]">
+              Employers ranked by active job count and received student applications
+            </p>
+          </div>
+          <Badge variant="neutral">{topCompanies.length} ranked</Badge>
+        </div>
+
+        {topCompanies.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              icon={Building2}
+              title="No company activity recorded"
+              description="Top hiring companies will appear once jobs and applications exist."
+            />
+          </div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                    <th className="px-6 py-3">Company</th>
+                    <th className="px-6 py-3">Posted Jobs</th>
+                    <th className="px-6 py-3">Applications</th>
+                    <th className="px-6 py-3">Application Share</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0] bg-white">
+                  {topCompanies.map((company, idx) => {
+                    const apps = Number(company?.applicationCount) || 0;
+                    const jobs = Number(company?.jobCount) || 0;
+                    const pct = Math.max(4, Math.round((apps / maxCompanyApplications) * 100));
+                    return (
+                      <tr key={`${company?.companyName || 'company'}-${idx}`} className="hover:bg-[#F8FAFC]">
+                        <td className="px-6 py-3.5 font-medium text-[#0F172A]">
+                          <div className="flex items-center gap-2.5">
+                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#EFF6FF] text-xs font-semibold text-[#2563EB]">
+                              {idx + 1}
+                            </span>
+                            <span>{company?.companyName || 'Unknown company'}</span>
+                          </div>
+                        </td>
+                        <td className="px-6 py-3.5 tabular-nums text-[#0F172A]">{jobs}</td>
+                        <td className="px-6 py-3.5 font-semibold tabular-nums text-[#0F172A]">{apps}</td>
+                        <td className="px-6 py-3.5">
+                          <div className="h-2 w-44 overflow-hidden rounded-full bg-[#E2E8F0]">
+                            <div
+                              className="h-full rounded-full bg-[#2563EB]"
+                              style={{ width: `${apps === 0 ? 0 : pct}%` }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile list */}
+            <div className="divide-y divide-[#E2E8F0] md:hidden">
+              {topCompanies.map((company, idx) => (
+                <div key={`${company?.companyName || 'company'}-${idx}`} className="flex items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-[#0F172A]">
+                      {idx + 1}. {company?.companyName || 'Unknown company'}
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#64748B]">
+                      {company?.jobCount ?? 0} job{Number(company?.jobCount) === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                  <Badge variant="information">{company?.applicationCount ?? 0} apps</Badge>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+};
+
+export default PlacementAnalytics;

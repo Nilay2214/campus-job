@@ -7,6 +7,8 @@ import com.placement.dto.RegisterRequest;
 import com.placement.entity.MobileOtpToken;
 import com.placement.entity.PasswordResetToken;
 import com.placement.entity.User;
+import com.placement.exception.RateLimitExceededException;
+import com.placement.exception.ServiceUnavailableException;
 import com.placement.repository.MobileOtpTokenRepository;
 import com.placement.repository.PasswordResetTokenRepository;
 import com.placement.repository.UserRepository;
@@ -28,6 +30,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -226,9 +230,10 @@ class AuthServiceTest {
 
     @Test
     void requestMobileOtp_success() {
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(Collections.emptyList());
         when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(eq("+919876543210"), any())).thenReturn(0L);
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.empty());
+        when(smsService.sendOtp(eq("+919876543210"), anyString())).thenReturn(true);
 
         String message = authService.requestMobileOtp("+919876543210");
 
@@ -238,33 +243,67 @@ class AuthServiceTest {
     }
 
     @Test
-    void requestMobileOtp_whenCooldownActive_throwsIllegalStateException() {
+    void requestMobileOtp_whenCooldownActive_throwsRateLimitExceededException() {
         MobileOtpToken recentToken = MobileOtpToken.builder()
                 .phoneNumber("+919876543210")
                 .createdAt(LocalDateTime.now().minusSeconds(10)) // 10 seconds ago, within 60s cooldown
                 .used(false)
                 .build();
 
-        when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(eq("+919876543210"), any())).thenReturn(1L);
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.of(recentToken));
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(recentToken));
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
+        RateLimitExceededException ex = assertThrows(RateLimitExceededException.class,
                 () -> authService.requestMobileOtp("+919876543210"));
 
         assertTrue(ex.getMessage().contains("Please wait"));
+        assertTrue(ex.getRetryAfterSeconds() > 0);
         verify(smsService, never()).sendOtp(anyString(), anyString());
     }
 
     @Test
-    void requestMobileOtp_whenRateLimitExceeded_throwsIllegalStateException() {
+    void requestMobileOtp_whenRateLimitExceeded_throwsRateLimitExceededException() {
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(Collections.emptyList());
         when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(eq("+919876543210"), any())).thenReturn(5L);
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
+        RateLimitExceededException ex = assertThrows(RateLimitExceededException.class,
                 () -> authService.requestMobileOtp("+919876543210"));
 
         assertTrue(ex.getMessage().contains("Too many OTP requests"));
         verify(smsService, never()).sendOtp(anyString(), anyString());
+    }
+
+    @Test
+    void requestMobileOtp_whenMaxResendsReached_throwsRateLimitExceededException() {
+        MobileOtpToken exhaustedResends = MobileOtpToken.builder()
+                .phoneNumber("+919876543210")
+                .createdAt(LocalDateTime.now().minusSeconds(90))
+                .expiry(LocalDateTime.now().plusMinutes(3))
+                .resendCount(3)
+                .used(false)
+                .build();
+
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(exhaustedResends));
+        when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(eq("+919876543210"), any())).thenReturn(4L);
+
+        RateLimitExceededException ex = assertThrows(RateLimitExceededException.class,
+                () -> authService.requestMobileOtp("+919876543210"));
+
+        assertTrue(ex.getMessage().contains("Maximum OTP resend limit reached"));
+        verify(smsService, never()).sendOtp(anyString(), anyString());
+    }
+
+    @Test
+    void requestMobileOtp_whenSmsDeliveryFails_throwsServiceUnavailableException() {
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(Collections.emptyList());
+        when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(eq("+919876543210"), any())).thenReturn(0L);
+        when(smsService.sendOtp(anyString(), anyString())).thenReturn(false);
+
+        assertThrows(ServiceUnavailableException.class,
+                () -> authService.requestMobileOtp("+919876543210"));
     }
 
     @Test
@@ -277,6 +316,7 @@ class AuthServiceTest {
     void verifyMobileOtp_whenNewUser_createsStudentAccountAndReturnsToken() {
         String rawOtp = "123456";
         MobileOtpToken token = MobileOtpToken.builder()
+                .id(10L)
                 .phoneNumber("+919876543210")
                 .otpHash(sha256(rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
@@ -284,8 +324,9 @@ class AuthServiceTest {
                 .used(false)
                 .build();
 
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.of(token));
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(token));
+        when(mobileOtpTokenRepository.consumeValidOtp(eq(10L), eq(3), any())).thenReturn(1);
         when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.empty());
         when(passwordEncoder.encode(anyString())).thenReturn("encodedPassword");
         when(jwtUtil.generateToken(any(UserDetails.class))).thenReturn("jwt-mobile-student");
@@ -295,7 +336,7 @@ class AuthServiceTest {
         assertNotNull(response);
         assertEquals("STUDENT", response.getRole());
         assertEquals("jwt-mobile-student", response.getToken());
-        assertTrue(token.isUsed());
+        verify(mobileOtpTokenRepository).consumeValidOtp(eq(10L), eq(3), any());
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(userCaptor.capture());
@@ -310,6 +351,7 @@ class AuthServiceTest {
     void verifyMobileOtp_whenExistingRecruiter_preservesRecruiterRole() {
         String rawOtp = "654321";
         MobileOtpToken token = MobileOtpToken.builder()
+                .id(11L)
                 .phoneNumber("+919876543210")
                 .otpHash(sha256(rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
@@ -325,8 +367,9 @@ class AuthServiceTest {
                 .enabled(true)
                 .build();
 
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.of(token));
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(token));
+        when(mobileOtpTokenRepository.consumeValidOtp(eq(11L), eq(3), any())).thenReturn(1);
         when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.of(existingRecruiter));
         when(jwtUtil.generateToken(any(UserDetails.class))).thenReturn("jwt-mobile-recruiter");
 
@@ -342,6 +385,7 @@ class AuthServiceTest {
     void verifyMobileOtp_whenExistingAdmin_preservesAdminRole() {
         String rawOtp = "112233";
         MobileOtpToken token = MobileOtpToken.builder()
+                .id(12L)
                 .phoneNumber("+919876543210")
                 .otpHash(sha256(rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
@@ -357,8 +401,9 @@ class AuthServiceTest {
                 .enabled(true)
                 .build();
 
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.of(token));
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(token));
+        when(mobileOtpTokenRepository.consumeValidOtp(eq(12L), eq(3), any())).thenReturn(1);
         when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.of(existingAdmin));
         when(jwtUtil.generateToken(any(UserDetails.class))).thenReturn("jwt-mobile-admin");
 
@@ -373,6 +418,7 @@ class AuthServiceTest {
     void verifyMobileOtp_whenUserDisabled_throwsDisabledException() {
         String rawOtp = "123456";
         MobileOtpToken token = MobileOtpToken.builder()
+                .id(13L)
                 .phoneNumber("+919876543210")
                 .otpHash(sha256(rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
@@ -388,8 +434,9 @@ class AuthServiceTest {
                 .enabled(false)
                 .build();
 
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.of(token));
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(token));
+        when(mobileOtpTokenRepository.consumeValidOtp(eq(13L), eq(3), any())).thenReturn(1);
         when(userRepository.findByPhoneNumber("+919876543210")).thenReturn(Optional.of(disabledUser));
 
         assertThrows(DisabledException.class,
@@ -399,6 +446,7 @@ class AuthServiceTest {
     @Test
     void verifyMobileOtp_whenInvalidOtp_incrementsAttempts() {
         MobileOtpToken token = MobileOtpToken.builder()
+                .id(14L)
                 .phoneNumber("+919876543210")
                 .otpHash(sha256("123456"))
                 .expiry(LocalDateTime.now().plusMinutes(5))
@@ -406,20 +454,20 @@ class AuthServiceTest {
                 .used(false)
                 .build();
 
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.of(token));
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(token));
 
         BadCredentialsException ex = assertThrows(BadCredentialsException.class,
                 () -> authService.verifyMobileOtp("+919876543210", "999999"));
 
         assertTrue(ex.getMessage().contains("2 attempt(s) remaining"));
-        assertEquals(1, token.getAttempts());
-        assertFalse(token.isUsed());
+        verify(mobileOtpTokenRepository).incrementFailedAttempts(14L, 3);
     }
 
     @Test
     void verifyMobileOtp_whenExpired_throwsBadCredentialsException() {
         MobileOtpToken token = MobileOtpToken.builder()
+                .id(15L)
                 .phoneNumber("+919876543210")
                 .otpHash(sha256("123456"))
                 .expiry(LocalDateTime.now().minusMinutes(1)) // Expired 1 min ago
@@ -427,24 +475,134 @@ class AuthServiceTest {
                 .used(false)
                 .build();
 
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.of(token));
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(List.of(token));
 
         BadCredentialsException ex = assertThrows(BadCredentialsException.class,
                 () -> authService.verifyMobileOtp("+919876543210", "123456"));
 
         assertTrue(ex.getMessage().contains("expired"));
-        assertTrue(token.isUsed());
+        verify(mobileOtpTokenRepository).invalidateActiveTokensForPhone("+919876543210");
     }
 
     @Test
     void verifyMobileOtp_whenNoActiveToken_throwsBadCredentialsException() {
-        when(mobileOtpTokenRepository.findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc("+919876543210"))
-                .thenReturn(Optional.empty());
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(Collections.emptyList());
 
         BadCredentialsException ex = assertThrows(BadCredentialsException.class,
                 () -> authService.verifyMobileOtp("+919876543210", "123456"));
 
         assertTrue(ex.getMessage().contains("No active OTP request"));
+    }
+
+    @Test
+    void resetPassword_incrementsTokenVersion_andMarksTokenUsed() {
+        String rawToken = "valid-reset-token-123";
+        String tokenHash = sha256(rawToken);
+        User user = User.builder()
+                .id(42L)
+                .email("reset@example.com")
+                .password("oldEncoded")
+                .role(User.Role.STUDENT)
+                .enabled(true)
+                .tokenVersion(2)
+                .build();
+        PasswordResetToken resetToken = PasswordResetToken.builder()
+                .tokenHash(tokenHash)
+                .user(user)
+                .expiry(LocalDateTime.now().plusMinutes(15))
+                .used(false)
+                .build();
+
+        when(passwordResetTokenRepository.findByTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(resetToken));
+        when(passwordResetTokenRepository.consumeValidToken(eq(tokenHash), any())).thenReturn(1);
+        when(passwordEncoder.encode("NewStrongPass@123")).thenReturn("newEncoded");
+
+        String msg = authService.resetPassword(rawToken, "NewStrongPass@123");
+
+        assertTrue(msg.contains("Password reset successful"));
+        assertEquals(3, user.getTokenVersion());
+        assertEquals("newEncoded", user.getPassword());
+        verify(userRepository).save(user);
+        verify(passwordResetTokenRepository).consumeValidToken(eq(tokenHash), any());
+        verify(passwordResetTokenRepository).invalidateAllUnusedForUser(42L);
+        verify(loginAttemptService).onSuccessfulLogin("reset@example.com");
+    }
+
+    @Test
+    void resetPassword_whenUserDisabled_throwsDisabledException_withoutConsuming() {
+        String rawToken = "disabled-user-token";
+        String tokenHash = sha256(rawToken);
+        User disabledUser = User.builder()
+                .id(99L)
+                .email("disabled@example.com")
+                .password("oldEncoded")
+                .role(User.Role.STUDENT)
+                .enabled(false)
+                .tokenVersion(0)
+                .build();
+        PasswordResetToken resetToken = PasswordResetToken.builder()
+                .tokenHash(tokenHash)
+                .user(disabledUser)
+                .expiry(LocalDateTime.now().plusMinutes(15))
+                .used(false)
+                .build();
+
+        when(passwordResetTokenRepository.findByTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(resetToken));
+
+        assertThrows(DisabledException.class,
+                () -> authService.resetPassword(rawToken, "NewStrongPass@123"));
+        verify(passwordResetTokenRepository, never()).consumeValidToken(anyString(), any());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void resetPassword_whenConcurrentRaceLost_throwsIllegalArgumentException() {
+        String rawToken = "raced-reset-token";
+        String tokenHash = sha256(rawToken);
+        User user = User.builder()
+                .id(55L)
+                .email("race@example.com")
+                .enabled(true)
+                .build();
+        PasswordResetToken resetToken = PasswordResetToken.builder()
+                .tokenHash(tokenHash)
+                .user(user)
+                .expiry(LocalDateTime.now().plusMinutes(15))
+                .used(false)
+                .build();
+
+        when(passwordResetTokenRepository.findByTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(resetToken));
+        when(passwordResetTokenRepository.consumeValidToken(eq(tokenHash), any())).thenReturn(0);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> authService.resetPassword(rawToken, "NewStrongPass@123"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void resetPassword_whenPasswordTooLongForBcrypt_throwsIllegalArgumentException() {
+        String over72Bytes = "a".repeat(73);
+        assertThrows(IllegalArgumentException.class,
+                () -> authService.resetPassword("some-token", over72Bytes));
+    }
+
+    @Test
+    void requestPasswordReset_whenUserDisabled_doesNotCreateTokenOrSendEmail() {
+        User disabledUser = User.builder()
+                .id(7L)
+                .email("disabled@example.com")
+                .enabled(false)
+                .build();
+
+        when(emailService.isProductionWithoutEmail()).thenReturn(false);
+        when(userRepository.findByEmail("disabled@example.com")).thenReturn(Optional.of(disabledUser));
+
+        String response = authService.requestPasswordReset("disabled@example.com");
+
+        assertTrue(response.contains("If that email address is registered"));
+        verify(passwordResetTokenRepository, never()).save(any());
+        verify(emailService, never()).sendPasswordResetEmail(anyString(), anyString(), anyInt());
     }
 }

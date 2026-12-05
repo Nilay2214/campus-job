@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🎓 Campus Job
+# CampusJobs
 
-**A full-stack, production-grade campus job & placement platform connecting students, recruiters, and administrators.**
+**Full-stack campus placement and recruitment SaaS platform connecting students, recruiters, and administrators.**
 
 ![Java](https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F?logo=springboot&logoColor=white)
@@ -10,476 +10,282 @@
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
 ![JWT](https://img.shields.io/badge/JWT-Auth-000000?logo=jsonwebtokens&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-148%20Passing-22c55e)
-![License](https://img.shields.io/badge/License-MIT-3b82f6)
-
-**A Role-Based Access Controlled (RBAC) campus recruitment platform** built with a
-**React.js frontend** and a **Spring Boot backend**, featuring JWT authentication,
-job search & filtering, online applications, recruiter dashboards, and admin analytics.
+![Tests](https://img.shields.io/badge/Backend%20Tests-240%20Passing-16A34A)
 
 </div>
 
 ---
 
-## 📋 Table of Contents
+## Table of Contents
 
-- [Project Overview](#-project-overview)
-- [Features](#-features)
-- [Architecture](#-architecture)
-- [Tech Stack](#-tech-stack)
-- [Folder Structure](#-folder-structure)
-- [API Images](#-api-images)
-- [JWT Authentication](#-jwt-authentication)
-- [Database](#-database)
-- [Installation](#-installation)
-- [Run Locally](#-run-locally)
-- [Docker Setup](#-docker-setup)
-- [API Documentation](#-api-documentation)
-- [Screenshots](#-screenshots)
-- [Future Scope](#-future-scope)
-- [Contributors](#-contributors)
-- [License](#-license)
+- [Overview](#overview)
+- [Portal Features](#portal-features)
+- [Technology Stack](#technology-stack)
+- [System Architecture](#system-architecture)
+- [Folder Structure](#folder-structure)
+- [Database](#database)
+- [Installation](#installation)
+- [Environment Variables](#environment-variables)
+- [Local Execution](#local-execution)
+- [Docker Setup](#docker-setup)
+- [Testing & Verification](#testing--verification)
+- [Deployment](#deployment)
+- [Screenshots](#screenshots)
 
 ---
 
-## 🚀 Project Overview
+## Overview
 
-The **Campus Job** platform is an enterprise-level web application that
-streamlines the entire campus placement and recruitment workflow. It provides three distinct role-based
-portals:
+**CampusJobs** is a role-based web application that manages end-to-end college placement and hiring workflows across three dedicated portals:
 
-- 👨‍🎓 **Students** — browse active job openings, apply with one click, manage their profile
-  (including PDF resume upload/deletion), and track application status.
-- 🏢 **Recruiters** — post and manage jobs, view candidate applications, download applicant resumes, and manage company
-  profiles.
-- 🛡️ **Admins** — manage users (with lockout prevention), oversee companies, view analytics, and monitor audit
-  activity.
+- **Student Portal** — profile completion, validated PDF resume management, searchable job discovery, one-click job applications, and real-time status tracking.
+- **Recruiter Portal** — company branding management, job creation/editing/lifecycle control, applicant pipeline filtering and status transitions, candidate detail inspection, and authorized resume downloads.
+- **Admin Portal** — platform-wide KPI oversight, user activation/deactivation with admin lockout guards, employer oversight, interactive Recharts placement analytics, summary CSV reports, and searchable audit logs.
 
-The backend is built with a **layered architecture** (Controller → Service → Repository),
-enforces **role-based access control** via Spring Security, and exposes a fully documented
-**OpenAPI/Swagger** API.
+The Spring Boot backend enforces stateless JWT authentication, `tokenVersion` revocation, `@PreAuthorize` + URL-level RBAC, rate limiting, and fail-fast production configuration validation (`EnvConfigValidator`).
 
 ---
 
-## ✨ Features
+## Portal Features
 
-### 🔐 Authentication & Authorization
-- JWT-based authentication (stateless, secure).
-- Role-based access control (`ADMIN`, `STUDENT`, `RECRUITER`).
-- Centralized error handling with an unauthenticated `401` entry point.
+### Authentication & Access Control
+- Email/password registration and login (`STUDENT` / `RECRUITER` selectable on registration; self-registered `ADMIN` prohibited).
+- Google Sign-In via Firebase ID token verification (`/api/auth/firebase`), Mobile OTP authentication, and token-based forgot/reset password workflows.
+- Stateless HMAC-SHA JWT tokens with `tokenVersion` checks, account `enabled` verification, and unified `401` / `403` handling.
+- Client-side route role guards (`RequireAuth`, `RequireRole`) and automatic logout upon session expiry.
 
-### 🎯 Job Management
-- Advanced job search with keyword (title) and location filters.
-- Filter by salary range, employment type, work mode, experience, and required skills.
-- Server-side **pagination** and **sorting** (whitelisted columns prevents injection).
-- Active job listing + full job detail view.
+### Student Portal
+- **Student Dashboard (`/dashboard`):** Live application metrics (`Available Jobs`, `Applied Jobs`, `Shortlisted`, `Selected`), profile completion meter, recent applications, and recommended active opportunities.
+- **Job Discovery & Details (`/jobs`, `/jobs/:jobId`):** Keyword search, location, salary range, employment type, work mode, and skill filtering; server-side pagination and whitelisted sorting; full role details with duplicate-application protection and deadline enforcement.
+- **Student Profile (`/profile`):** Academic, contact, skill, portfolio/LinkedIn/GitHub URL validation (`http://`/`https://` only), and bio persistence.
+- **Resume Upload (`/profile/resume`):** PDF upload (`<= 5 MB`, `%PDF-` magic-byte verification, UUID storage path), authorized blob viewing, and file deletion.
+- **My Applications (`/applications`):** Status tracking across `PENDING`, `SHORTLISTED`, `SELECTED`, and `REJECTED` stages, plus withdrawal of pending applications.
 
-### 📝 Student Features
-- Create and update a detailed student profile.
-- Resume upload (validated: PDF, ≤ 5 MB).
-- Apply to jobs with duplicate-application prevention.
-- View and withdraw pending applications.
+### Recruiter Portal
+- **Recruiter Dashboard (`/recruiter/dashboard`):** Overview KPIs (`Total Jobs Posted`, `Active Jobs`, `Total Applications`, `Shortlisted`), company snapshot, recent job postings, and incoming candidate activity.
+- **Manage, Post & Edit Jobs (`/recruiter/jobs`, `/recruiter/jobs/new`, `/recruiter/jobs/:jobId/edit`):** Full recruiter-scoped job CRUD, status controls (`ACTIVE`, `CLOSED`, `DRAFT`), and deletion protection when jobs hold existing applications (`409 Conflict`).
+- **Applicant Management (`/recruiter/applications`):** Search and status filtering across recruiter-owned jobs with confirmed transitions (`Shortlisted`, `Selected`, `Rejected`).
+- **Candidate Details (`/recruiter/candidates/:studentId`):** Student profile view, application history for the recruiter's roles, and authorized candidate PDF resume download (`/api/resumes/student/{studentId}`).
+- **Company Profile (`/recruiter/profile`):** Create and edit recruiter-owned company details with safe external URL scheme enforcement.
 
-### 🏢 Recruiter Features
-- Create and manage job postings.
-- Recruiter-scoped job listing with pagination & filtering.
-- View and manage candidate applications.
-
-### 🛡️ Admin Features
-- Dashboard, user management, company management, analytics, and audit logs.
-
-### 🧪 Testing & Quality
-- **118 automated tests** (JUnit 5 + Mockito) covering controllers, services, security, and repository queries.
-- Full **Swagger/OpenAPI** documentation for every endpoint.
-
----
-
-## 🏗️ Architecture
-
-The application follows a clean **layered architecture** with a clear separation of concerns.
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                          CLIENT (React)                            │
-│   Student Portal • Recruiter Portal • Admin Portal                  │
-└───────────────────────────────┬─────────────────────────────────────┘
-                                │  HTTPS / JWT (Authorization: Bearer)
-┌───────────────────────────────▼─────────────────────────────────────┐
-│                   SPRING BOOT (Backend)                             │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────────┐  │
-│  │ Controllers │→ │  Services   │→ │ Repositories (Spring Data)  │  │
-│  │  (REST API) │  │ (Business)  │  │  JPA / Hibernate            │  │
-│  └─────────────┘  └─────────────┘  └──────────────┬──────────────┘  │
-│        │                     │                    │                  │
-│  ┌─────▼─────┐   ┌───────────▼───────────┐   ┌────▼─────────────┐   │
-│  │  DTOs     │   │  Spring Security      │   │ MySQL Database   │   │
-│  │ + Mapper  │   │  JWT Filter + RBAC    │   │  (MySQL 8.0)     │   │
-│  └───────────┘   └───────────────────────┘   └──────────────────┘   │
-│  • Global Exception Handler  • Swagger / OpenAPI                    │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-### Key Architectural Decisions
-- **Controller–Service–Repository** pattern for clean separation of concerns.
-- **DTOs + MapperService** to avoid exposing JPA entities directly.
-- **JWT stateless sessions** — no server-side session storage.
-- **Method-level security** (`@PreAuthorize`) for granular role enforcement.
-- **Specifications (JPA)** for dynamic, type-safe query building.
-- **Docker Compose** with MySQL, backend, and frontend services.
+### Admin Portal
+- **Admin Dashboard (`/admin/dashboard`):** Platform metrics across students, recruiters, admins, companies, jobs, applications, and selected placements, paired with Recent Platform Activity and Quick Actions.
+- **Manage Users (`/admin/users`):** Search by email/ID, role filter pills (`ALL`, `STUDENT`, `RECRUITER`, `ADMIN`), status filter, sorting, pagination, confirmation modal account toggling, and active-`ADMIN` disable protection.
+- **Manage Companies (`/admin/companies`):** Employer directory with search, sorting, job counts, and XSS-safe external website links.
+- **Placement Analytics (`/admin/analytics`):** Interactive Recharts visualizations (Monthly Applications & Placements, Applications by Status, User Registration Growth, Jobs by Employment Type) and Top Hiring Companies rankings.
+- **Reports (`/admin/reports`):** Executive summary KPIs, 4-stage application funnel breakdown, top jobs/employers tables, and formula-injection-safe CSV summary export.
+- **Audit Logs (`/admin/audit-logs`):** Searchable, filterable, sortable, and paginated event log across registrations, jobs, companies, and applications.
 
 ---
 
-## 🛠️ Tech Stack
+## Technology Stack
 
 ### Backend
-| Technology | Purpose |
-|------------|---------|
-| **Java 17** | Core language |
-| **Spring Boot 3.2.5** | Application framework |
-| **Spring Security 6** | Authentication & authorization |
-| **Spring Data JPA / Hibernate** | ORM & persistence |
-| **JWT (jjwt 0.12.5)** | Stateless token auth |
-| **springdoc-openapi** | Swagger/OpenAPI documentation |
-| **MySQL 8** | Relational database |
-| **Maven** | Build & dependency management |
-| **JUnit 5 + Mockito** | Unit & integration testing |
+- **Java 17** & **Spring Boot 3.2.5**
+- **Spring Security 6** & **jjwt** (Stateless JWT + RBAC + Rate Limiting)
+- **Spring Data JPA / Hibernate** & **MySQL 8** (`H2` for tests)
+- **springdoc-openapi** (Swagger UI enabled in dev, disabled in prod)
+- **JUnit 5** & **Mockito** (`240` automated unit, controller, service, security, and validation tests)
 
 ### Frontend
-| Technology | Purpose |
-|------------|---------|
-| **React 18** | UI library |
-| **Vite 5** | Build tool & dev server |
-| **React Router 6** | Client-side routing |
-| **Axios** | HTTP client |
-| **React Toastify** | Notifications |
-| **Tailwind CSS** | Styling |
+- **React 18.3** & **Vite 5.4**
+- **Tailwind CSS 3.4**
+- **React Router 6**
+- **Axios** (centralized request/response interceptors)
+- **Lucide React** (icons), **Recharts 3** (analytics charts), **React Toastify** (notifications)
+- **Firebase Authentication 12** (Google Sign-In)
 
-### DevOps
-| Technology | Purpose |
-|------------|---------|
-| **Docker** | Containerization |
-| **Docker Compose** | Multi-service orchestration |
-| **Nginx** | Reverse proxy & static serving |
+### Infrastructure
+- **Docker** & **Docker Compose** (MySQL 8, Spring Boot multi-stage container, Nginx)
+- **Vercel** (Frontend SPA hosting + security/CSP headers)
+- **Render** (Backend Docker service + Persistent Disk resume storage)
 
 ---
 
-## 📁 Folder Structure
+## System Architecture
 
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│                  Frontend SPA (React 18 + Vite)                      │
+│     Public Auth  •  Student Portal  •  Recruiter Portal  •  Admin    │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │ HTTPS + Authorization: Bearer <JWT>
+┌──────────────────────────────────▼───────────────────────────────────┐
+│                Backend REST API (Spring Boot 3.2.5)                  │
+│  SecurityConfig + JwtAuthenticationFilter + Rate Limiting (@PreAuth) │
+│  Controllers ──▶ Services (Business / File Storage) ──▶ Repositories │
+└───────────────────┬───────────────────────────────────────┬──────────┘
+                    │                                       │
+        ┌───────────▼───────────┐               ┌───────────▼───────────┐
+        │       MySQL 8.0       │               │   Resume Storage      │
+        │  JPA / Hibernate ORM  │               │  Local / Render Disk  │
+        └───────────────────────┘               └───────────────────────┘
 ```
+
+---
+
+## Folder Structure
+
+```text
 campus-job/
-├── backend/                          # Spring Boot application
+├── backend/
 │   ├── src/main/java/com/placement/
-│   │   ├── config/                   # Security, JWT, OpenAPI config
-│   │   ├── controller/               # REST controllers (8)
-│   │   ├── dto/                      # Data transfer objects
-│   │   ├── entity/                   # JPA entities (User, Job, Company, etc.)
-│   │   ├── exception/                # Global exception handling
-│   │   ├── repository/               # Spring Data repositories
-│   │   ├── service/                  # Business logic layer
-│   │   └── specification/            # JPA specifications (dynamic queries)
-│   ├── src/test/java/com/placement/  # 118 unit & integration tests
-│   ├── src/main/resources/           # application.properties
-│   ├── Dockerfile
+│   │   ├── config/          # SecurityConfig, JwtUtil, EnvConfigValidator, DataSeeder (dev), AdminBootstrapRunner
+│   │   ├── controller/      # Auth, StudentProfile, StudentJob, Application, Recruiter*, ResumeAccess, Company, Admin
+│   │   ├── dto/             # Validated request & response DTOs
+│   │   ├── entity/          # User, StudentProfile, Company, Job, Application, PasswordResetToken, MobileOtpToken
+│   │   ├── exception/       # GlobalExceptionHandler & domain exceptions
+│   │   ├── repository/      # Spring Data JPA repositories
+│   │   ├── security/        # IP / account rate limiting & proxy helpers
+│   │   ├── service/         # Domain services, FileStorageService, ResumeAccessService, MapperService
+│   │   ├── specification/   # JobSpecification dynamic filters
+│   │   └── validation/      # @SafeHttpUrl & password policy validators
+│   ├── src/main/resources/  # application.properties & application-prod.properties
+│   ├── src/test/java/       # 240 automated backend tests
+│   ├── Dockerfile           # Multi-stage Java 17 build & non-root spring runtime
 │   └── pom.xml
-│
-├── frontend/                         # React application
+├── frontend/
 │   ├── src/
-│   │   ├── api/                      # Axios instance (JWT interceptor)
-│   │   ├── components/               # Reusable UI components
-│   │   ├── pages/                    # Page-level components
-│   │   │   ├── admin/                # Admin pages
-│   │   │   ├── applications/         # Student applications
-│   │   │   ├── dashboard/            # Student dashboard
-│   │   │   ├── jobs/                 # Job list & details
-│   │   │   ├── profile/              # Student profile & resume
-│   │   │   └── recruiter/            # Recruiter pages
-│   │   └── services/                 # API service modules
-│   ├── Dockerfile
-│   ├── nginx.conf
-│   └── package.json
-│
-├── docs/                             # Documentation
-│   ├── api-docs.md
-│   ├── api-testing-guide.md
-│   ├── deployment-guide.md
-│   ├── DOCKER.md
-│   ├── er-diagram.txt
-│   └── production-readiness-audit.md
-│
-├── docker-compose.yml                # 3-service orchestration
-├── .env.example                      # Environment variable template
-└── README.md
+│   │   ├── api/             # Axios instance & error/401 interceptors
+│   │   ├── components/      # auth/, dashboard/, jobs/, layout/, profile/, recruiter/, ui/
+│   │   ├── context/         # AuthContext (JWT expiry check, role & session state)
+│   │   ├── pages/           # Home, Auth pages, jobs/, dashboard/, profile/, applications/, recruiter/, admin/
+│   │   ├── services/        # Typed REST API service modules
+│   │   ├── utils/           # Role dashboard utilities & safe URL/format helpers
+│   │   ├── App.jsx          # Route & role guard definitions
+│   │   └── firebase.js      # Guarded Firebase initialization (no demo fallback in prod)
+│   ├── .env.example
+│   ├── .env.production.example
+│   ├── vercel.json          # Vercel build, security headers, CSP & SPA rewrites
+│   └── vite.config.js
+├── docs/                    # API docs, ER diagram, Docker & deployment guides
+├── .env.example             # Root Docker/backend env template (dev placeholders only)
+├── .env.production.example  # Full production env template
+├── docker-compose.yml       # Local Docker stack
+├── docker-compose.prod.yml  # Production Docker Compose stack
+└── vercel.json
 ```
 
 ---
 
-## 🖼️ API Images
+## Database
 
-> 📸 **Add your Swagger/OpenAPI screenshots here.**
+Core relational schema (MySQL 8.0 in runtime, H2 in Maven tests):
 
-Place your API documentation screenshots in the `docs/images/` folder and reference them below:
+| Entity | Table | Description |
+|---|---|---|
+| `User` | `users` | Auth credentials, role (`STUDENT`, `RECRUITER`, `ADMIN`), `enabled`, `tokenVersion` |
+| `StudentProfile` | `student_profiles` | Student contact, academics, skills, social links, `resumeUrl` |
+| `Company` | `companies` | Employer profile owned by a recruiter |
+| `Job` | `jobs` | Job openings scoped to a company/recruiter (`ACTIVE`, `CLOSED`, `DRAFT`) |
+| `Application` | `applications` | Student-job submissions (`PENDING`, `SHORTLISTED`, `SELECTED`, `REJECTED`) |
+| `PasswordResetToken` | `password_reset_tokens` | Single-use hashed reset tokens with TTL |
+| `MobileOtpToken` | `mobile_otp_tokens` | OTP verification state with attempt limits |
 
-| Swagger UI | OpenAPI JSON |
-|------------|--------------|
-| `![]()` | `![]()` |
-
----
-
-## 🔐 JWT Authentication
-
-The application uses **stateless JWT (JSON Web Token)** authentication.
-
-### Flow
-1. **Register / Login** → `POST /api/auth/register` or `POST /api/auth/login`.
-2. Backend validates credentials and returns a signed **JWT** + user role.
-3. Client stores the token in `localStorage`.
-4. The Axios interceptor automatically attaches the header:
-   ```
-   Authorization: Bearer <your-jwt-token>
-   ```
-5. The `JwtAuthenticationFilter` validates the token on every protected request.
-6. The `JwtUtil` verifies signature, expiry, and subject (email).
-
-### Token Details
-| Property | Value |
-|----------|-------|
-| Signing Algorithm | HMAC-SHA (`Keys.hmacShaKeyFor`) |
-| Expiration | `86400000` ms (24h) — configurable |
-| Claim Subject | User email |
-| Configuration | `app.jwt.secret`, `app.jwt.expiration-ms` |
-
-### Security Configuration
-- CSRF **disabled** (stateless API).
-- CORS enabled for `http://localhost:3000` and `http://localhost:5173`.
-- Unauthenticated requests → **401** (custom `AuthenticationEntryPoint`).
-- Role-based access via `@PreAuthorize` and URL matchers.
+- In local development (`dev`), `DataSeeder` (`@Profile("dev")`) seeds demo dev accounts (`admin@placement.com` / `recruiter@placement.com`) and `Acme Corp` only when companies are empty. It never runs in `default` or `prod`.
+- Production enforces SSL MySQL (`useSSL=true&requireSSL=true`). After initial schema creation, migrate `DDL_AUTO` from `update` to `validate` with versioned SQL migrations (`Flyway`/`Liquibase`).
 
 ---
 
-## 🗄️ Database
-
-Schema is managed by **Hibernate** (`ddl-auto=update` by default).
-
-### Entities
-| Entity | Table | Purpose |
-|--------|-------|---------|
-| `User` | `users` | Login credentials + role (ADMIN/STUDENT/RECRUITER) |
-| `StudentProfile` | `student_profiles` | Student details (name, CGPA, skills, resume URL) |
-| `Company` | `companies` | Company information |
-| `Job` | `jobs` | Job postings |
-| `Application` | `applications` | Student↔Job applications |
-
-### Relationship Diagram
-```
-User 1──1 StudentProfile
-User 1──N Job          (recruiter)
-Company 1──N Job
-StudentProfile 1──N Application
-Job 1──N Application
-```
-
-> See [docs/er-diagram.txt](docs/er-diagram.txt) for the full ER diagram.
-
----
-
-## 💻 Installation
+## Installation
 
 ### Prerequisites
-- **Java 17+**
-- **Node.js 18+**
-- **Maven 3.8+**
-- **MySQL 8.0** (local) or **Docker** (containerized)
-- **Git**
+- **Java 17+** & **Maven 3.8+**
+- **Node.js 18+** & **npm**
+- **MySQL 8.0** (or **Docker Desktop**)
 
-### 1. Clone the Repository
 ```bash
-git clone https://github.com/your-username/campus-job.git
+git clone https://github.com/Nilay2214/campus-job.git
 cd campus-job
 ```
 
-### 2. Configure the Database
-Create a MySQL database and update `backend/src/main/resources/application.properties`:
-```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/placement_db
-spring.datasource.username=root
-spring.datasource.password=YOUR_PASSWORD
-```
+---
+
+## Environment Variables
+
+Templates are provided without real secrets:
+- [`.env.example`](.env.example) — local development & Docker Compose template (contains development-only placeholders such as `placementpass`; replace before shared use).
+- [`.env.production.example`](.env.production.example) — full backend + frontend production reference.
+- [`frontend/.env.example`](frontend/.env.example) & [`frontend/.env.production.example`](frontend/.env.production.example) — Vite/Vercel frontend templates.
+
+Actual `.env`, `.env.local`, `.env.production`, `frontend/.env`, and `backend/.env` files are excluded via `.gitignore` and must never be committed.
 
 ---
 
-## 🚦 Run Locally
+## Local Execution
 
-### Backend
+### 1. Backend (Spring Boot on `:8080`)
+Create MySQL database `placement_db` and provide required local env vars (`DB_PASSWORD`, etc.):
 ```bash
 cd backend
-mvn clean install
-mvn spring-boot:run
+mvn clean spring-boot:run -Dspring-boot.run.profiles=dev
 ```
-Backend runs at **http://localhost:8080**
+Swagger UI (dev only): `http://localhost:8080/swagger-ui/index.html`
 
-### Frontend
+### 2. Frontend (Vite on `:3000`)
 ```bash
 cd frontend
+cp .env.example .env
 npm install
 npm run dev
 ```
-Frontend runs at **http://localhost:3000**
-
-### Swift API during development
-```properties
-# frontend/.env  (or set VITE_API_BASE_URL)
-VITE_API_BASE_URL=http://localhost:8080
-```
+App runs at `http://localhost:3000`.
 
 ---
 
-## 🐳 Docker Setup
+## Docker Setup
 
-The project is fully containerized with a **3-service** Docker Compose stack.
-
-### Quick Start
 ```bash
-# 1. Create the environment file
 cp .env.example .env
-
-# 2. Edit .env and set a strong JWT_SECRET
-
-# 3. Build and start all services
+# Edit .env with your local DB password and secret values
 docker compose up --build -d
-
-# 4. Verify health
 docker compose ps
 ```
+For production containers, configure `.env.production` and run `docker compose -f docker-compose.prod.yml --env-file .env.production up -d`. See [docs/DOCKER.md](docs/DOCKER.md) for full details.
 
-### Services
-| Service | Container | Image | Port |
-|---------|-----------|-------|------|
-| `mysql` | `placement-mysql` | `mysql:8.0` | `3306` |
-| `backend` | `placement-backend` | Custom (multi-stage) | `8080` |
-| `frontend` | `placement-frontend` | Custom (Nginx) | `3000` |
+---
 
-### Access
-| Resource | URL |
-|----------|-----|
-| Frontend | http://localhost:3000 |
-| Backend | http://localhost:8080 |
-| Swagger UI | http://localhost:8080/swagger-ui/index.html |
-| Health | http://localhost:8080/actuator/health |
+## Testing & Verification
 
-### Common Commands
+### Backend Tests (`240` Tests Passing)
 ```bash
-docker compose down          # Stop services
-docker compose down -v       # Stop + remove volumes (destroys data)
-docker compose logs -f backend
-docker compose restart backend
+mvn -f backend/pom.xml test
 ```
+Verified **240 tests, 0 failures, 0 errors, 0 skipped** across service, controller, DTO validation, JWT/security config, rate limiting, and production config suites.
 
-> 📖 Full guide: [docs/DOCKER.md](docs/DOCKER.md)
-
----
-
-## 📚 API Documentation
-
-Interactive documentation is available via **Swagger UI** (springdoc-openapi).
-
-- **Swagger UI:** `http://localhost:8080/swagger-ui/index.html`
-- **OpenAPI JSON:** `http://localhost:8080/v3/api-docs`
-
-### Core Endpoints
-
-| Method | Endpoint | Access | Description |
-|--------|----------|--------|-------------|
-| POST | `/api/auth/register` | Public | Create account |
-| POST | `/api/auth/login` | Public | Login & get JWT |
-| GET | `/api/students/jobs` | STUDENT/RECRUITER/ADMIN | List & filter jobs |
-| GET | `/api/students/jobs/{id}` | STUDENT/RECRUITER/ADMIN | Job details |
-| GET | `/api/students/jobs/active/list` | STUDENT/RECRUITER/ADMIN | Active jobs |
-| POST | `/api/students/profile` | STUDENT | Save/update profile |
-| GET | `/api/students/profile` | STUDENT | Get profile |
-| POST | `/api/students/profile/resume` | STUDENT | Upload resume |
-| POST | `/api/applications/{jobId}` | STUDENT | Apply to job |
-| GET | `/api/applications` | STUDENT | My applications |
-| DELETE | `/api/applications/{applicationId}` | STUDENT | Withdraw application |
-| POST | `/api/recruiters/jobs` | RECRUITER | Create job |
-| GET | `/api/recruiters/jobs` | RECRUITER | List my jobs |
-| GET | `/api/admin/dashboard` | ADMIN | Admin dashboard |
-
-> 📖 Full API reference: [docs/api-docs.md](docs/api-docs.md) · [docs/api-testing-guide.md](docs/api-testing-guide.md)
-
----
-
-## 📸 Screenshots
-
-> 📸 **Add your application screenshots here.**
-
-| Dashboard | Job Listing |
-|-----------|-------------|
-| `![]()` | `![]()` |
-
-| Job Details | Admin Dashboard |
-|-------------|-----------------|
-| `![]()` | `![]()` |
-
----
-
-## 🔮 Future Scope
-
-- 🔄 **Email notifications** (SMTP already configured) for application status updates.
-- 💾 **Persistent resume storage** (currently validated but not stored) — integrate S3/cloud storage.
-- 📊 **Advanced analytics** with charts for placement trends.
-- 📱 **Progressive Web App (PWA)** support for mobile access.
-- 🔔 **Real-time notifications** via WebSockets.
-- 🗄️ **Flyway/Liquibase** database migrations for versioned schema control.
-- 🧪 **Cypress/Playwright** end-to-end testing.
-- 🌐 **i18n** multi-language support.
-- 🔒 **Refresh token** rotation for enhanced security.
-
----
-
-## 👥 Contributors
-
-<!-- ALL-CONTRIBUTORS-LIST:START -->
-| Name | Role |
-|------|------|
-| **[Nilay Bhamare](https://github.com/your-username)** | Full-Stack Developer & Project Lead |
-
-<!-- ALL-CONTRIBUTORS-LIST:END -->
-
-Contributions are welcome! Please:
-1. Fork the repository.
-2. Create a feature branch (`git checkout -b feature/amazing-feature`).
-3. Commit your changes (`git commit -m 'Add some amazing feature'`).
-4. Push to the branch (`git push origin feature/amazing-feature`).
-5. Open a Pull Request.
-
----
-
-## 📄 License
-
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.
-
-```
-MIT License
-
-Copyright (c) 2026 Campus Job
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+### Frontend Production Build
+```bash
+cd frontend
+npm run build
 ```
 
 ---
 
-<div align="center">
+## Deployment
 
-**⭐ Star this repository if you find it useful!**
+- **Backend (Render via `backend/Dockerfile`):**
+  - Set `SPRING_PROFILES_ACTIVE=prod` (mandatory — activates `EnvConfigValidator` fail-fast production checks and disables Swagger UI / SQL logs).
+  - Attach a Render Persistent Disk at `/var/data/uploads` and set `RESUME_DIR=/var/data/uploads/resumes` for durable PDF storage under non-root user `spring`.
+  - Configure strong `JWT_SECRET` (`>= 32` UTF-8 bytes), managed MySQL SSL credentials, `FIREBASE_PROJECT_ID`, and exact HTTPS `CORS_ALLOWED_ORIGINS` / `APP_FRONTEND_URL`.
+  - Use opt-in `ADMIN_BOOTSTRAP_ENABLED=true` with strong `ADMIN_EMAIL` / `ADMIN_PASSWORD` only on initial setup, then immediately set it back to `false`.
+- **Frontend (Vercel via `frontend/vercel.json`):**
+  - Set Vercel Project **Root Directory** to `frontend`.
+  - Configure all `VITE_API_BASE_URL` and `VITE_FIREBASE_*` environment variables in Vercel Production settings and authorize your Vercel domain in Firebase Console.
 
-Built with ❤️ using **Spring Boot** and **React**
+---
 
-</div>
+## Screenshots
+
+| Student Portal | Recruiter Portal |
+|---|---|
+| *Add Student Portal screenshots here* | *Add Recruiter Portal screenshots here* |
+
+| Admin Dashboard | Placement Analytics |
+|---|---|
+| *Add Admin Dashboard screenshots here* | *Add Placement Analytics screenshots here* |
+
+---
+
+## License
+
+MIT License — see project repository details for usage terms.

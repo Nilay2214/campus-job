@@ -40,6 +40,7 @@ private final JobRepository jobRepository;
     private User getCurrentRecruiter() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email)
+                .or(() -> userRepository.findByEmailIgnoreCase(email))
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
@@ -49,13 +50,19 @@ private final JobRepository jobRepository;
                 .orElseThrow(() -> new ResourceNotFoundException("Job not found or not owned by you"));
     }
 
+    private Company findOwnedCompany(Long companyId, User recruiter) {
+        return companyRepository.findByIdAndRecruiter(companyId, recruiter)
+                .orElseThrow(() -> new ResourceNotFoundException("Company not found or not owned by you"));
+    }
+
     /**
-     * This service is currently responsible for recruiter job creation.
+     * Create a job under a company owned by the authenticated recruiter.
      */
     public JobDetailDTO createJob(JobRequest request) {
         User recruiter = getCurrentRecruiter();
-        Company company = companyRepository.findById(request.getCompanyId())
-                .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
+        Company company = findOwnedCompany(request.getCompanyId(), recruiter);
+        validateSalaryRange(request);
+        String normalizedStatus = normalizeJobStatus(request.getStatus(), "ACTIVE");
 
         Job job = Job.builder()
                 .title(request.getTitle())
@@ -69,7 +76,7 @@ private final JobRepository jobRepository;
                 .workMode(request.getWorkMode())
                 .experience(request.getExperience())
                 .deadline(request.getDeadline())
-                .status(request.getStatus() != null ? request.getStatus() : "ACTIVE")
+                .status(normalizedStatus)
                 .createdAt(LocalDateTime.now())
                 .company(company)
                 .recruiter(recruiter)
@@ -86,6 +93,13 @@ private final JobRepository jobRepository;
     public JobDetailDTO updateJob(Long jobId, JobRequest request) {
         User recruiter = getCurrentRecruiter();
         Job job = findOwnedJob(jobId, recruiter);
+        validateSalaryRange(request);
+
+        if (request.getCompanyId() != null
+                && (job.getCompany() == null || !Objects.equals(job.getCompany().getId(), request.getCompanyId()))) {
+            Company ownedCompany = findOwnedCompany(request.getCompanyId(), recruiter);
+            job.setCompany(ownedCompany);
+        }
 
         job.setTitle(request.getTitle());
         job.setDescription(request.getDescription());
@@ -99,10 +113,28 @@ private final JobRepository jobRepository;
         job.setExperience(request.getExperience());
         job.setDeadline(request.getDeadline());
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
-            job.setStatus(request.getStatus());
+            job.setStatus(normalizeJobStatus(request.getStatus(), job.getStatus()));
         }
 
         return mapperService.jobToDetailDTO(jobRepository.save(job));
+    }
+
+    private void validateSalaryRange(JobRequest request) {
+        if (request.getSalaryMin() != null && request.getSalaryMax() != null
+                && request.getSalaryMax().compareTo(request.getSalaryMin()) < 0) {
+            throw new IllegalArgumentException("Maximum salary must be greater than or equal to minimum salary");
+        }
+    }
+
+    private String normalizeJobStatus(String status, String defaultValue) {
+        if (status == null || status.isBlank()) {
+            return defaultValue;
+        }
+        String normalized = status.trim().toUpperCase();
+        if (!normalized.equals("ACTIVE") && !normalized.equals("CLOSED") && !normalized.equals("DRAFT")) {
+            throw new IllegalArgumentException("Status must be ACTIVE, CLOSED, or DRAFT");
+        }
+        return normalized;
     }
 
 public void deleteJob(Long jobId) {
@@ -134,10 +166,7 @@ public void deleteJob(Long jobId) {
         Sort.Direction effectiveDir = "asc".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(effectiveDir, effectiveSortBy));
 
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        User recruiter = userRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
-
+        User recruiter = getCurrentRecruiter();
         Long recruiterId = recruiter.getId();
 
         boolean hasStatus = status != null && !status.isBlank();
@@ -192,14 +221,6 @@ public void deleteJob(Long jobId) {
         }
 
         return new org.springframework.data.domain.PageImpl<>(dtoItems, pageable, jobPage.getTotalElements());
-    }
-
-
-    /**
-     * Backwards-compatible method used by current controller.
-     */
-    public List<Job> listJobs() {
-        return jobRepository.findAll();
     }
 }
 

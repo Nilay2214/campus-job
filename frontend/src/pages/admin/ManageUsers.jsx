@@ -1,48 +1,73 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { Search, UserX, Users as UsersIcon, ShieldAlert } from 'lucide-react';
+import { Search, ShieldAlert, UserX, Users as UsersIcon } from 'lucide-react';
 import adminService from '../../services/adminService';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
+import Pagination from '../../components/jobs/Pagination';
+import Alert from '../../components/ui/Alert';
 import Badge from '../../components/ui/Badge';
-import Skeleton from '../../components/ui/Skeleton';
 import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import EmptyState from '../../components/ui/EmptyState';
+import Input from '../../components/ui/Input';
+import Select from '../../components/ui/Select';
+import Skeleton from '../../components/ui/Skeleton';
+import {
+  extractSectionError,
+  formatShortDate,
+  getRoleBadgeVariant,
+} from '../../utils/adminDashboardUtils';
 
-const roleVariant = (role) => {
-  const r = String(role ?? '').toUpperCase();
-  if (r === 'STUDENT') return 'indigo';
-  if (r === 'RECRUITER') return 'violet';
-  if (r === 'ADMIN') return 'emerald';
-  return 'default';
-};
-
-const formatDate = (value) => {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-};
+const ROLE_OPTIONS = ['', 'STUDENT', 'RECRUITER', 'ADMIN'];
 
 const ManageUsers = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState([]);
+
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
-  const [confirmTarget, setConfirmTarget] = useState(null); // { user, enabled }
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sortBy, setSortBy] = useState('idDesc');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(10);
+
+  const [confirmTarget, setConfirmTarget] = useState(null);
   const [toggling, setToggling] = useState(false);
 
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!confirmTarget || toggling) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setConfirmTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmTarget, toggling]);
+
   const load = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     setError('');
     try {
       const data = await adminService.getAdminUsers();
+      if (!mountedRef.current || seqRef.current !== seq) return;
       setUsers(Array.isArray(data) ? data : []);
     } catch (e) {
-      const msg = e?.response?.data?.error || e?.message || 'Failed to load users';
-      setError(msg);
-      toast.error(msg);
+      if (!mountedRef.current || seqRef.current !== seq || e?.status === 401) return;
+      setError(extractSectionError(e, 'Failed to load users'));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -50,50 +75,78 @@ const [users, setUsers] = useState([]);
     load();
   }, [load]);
 
-const filtered = useMemo(() => {
+  const filteredAndSorted = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return users.filter((u) => {
+    const list = users.filter((u) => {
       const matchesRole = !roleFilter || String(u.role).toUpperCase() === roleFilter;
+      const matchesStatus =
+        !statusFilter ||
+        (statusFilter === 'ACTIVE' && Boolean(u.enabled)) ||
+        (statusFilter === 'DISABLED' && !u.enabled);
       const matchesSearch =
         !q ||
         String(u.email ?? '').toLowerCase().includes(q) ||
         String(u.id ?? '').includes(q);
-      return matchesRole && matchesSearch;
+      return matchesRole && matchesStatus && matchesSearch;
     });
-  }, [users, search, roleFilter]);
+
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      if (sortBy === 'emailAsc') {
+        return String(a.email ?? '').localeCompare(String(b.email ?? ''));
+      }
+      if (sortBy === 'createdDesc') {
+        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return tb - ta;
+      }
+      if (sortBy === 'idAsc') return Number(a.id ?? 0) - Number(b.id ?? 0);
+      return Number(b.id ?? 0) - Number(a.id ?? 0);
+    });
+    return sorted;
+  }, [users, search, roleFilter, statusFilter, sortBy]);
+
+  const totalElements = filteredAndSorted.length;
+  const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
+  const safePage = Math.min(page, totalPages - 1);
+  const paginatedUsers = useMemo(
+    () => filteredAndSorted.slice(safePage * pageSize, (safePage + 1) * pageSize),
+    [filteredAndSorted, safePage, pageSize]
+  );
 
   const confirmToggle = (u, enabled) => {
     setConfirmTarget({ user: u, enabled });
   };
 
   const applyToggle = async () => {
-    if (!confirmTarget) return;
+    if (!confirmTarget || toggling) return;
     const { user, enabled } = confirmTarget;
     setToggling(true);
-    setError('');
     try {
       await adminService.updateUserStatus(user.id, enabled);
+      if (!mountedRef.current) return;
       toast.success(`${user.email} ${enabled ? 'enabled' : 'disabled'}`);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === user.id ? { ...u, enabled } : u))
-      );
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, enabled } : u)));
       setConfirmTarget(null);
     } catch (e) {
-      const msg = e?.response?.data?.error || e?.message || 'Failed to update user status';
-      setError(msg);
-      toast.error(msg);
+      if (e?.status !== 401) {
+        toast.error(extractSectionError(e, 'Failed to update user status'));
+      }
     } finally {
-      setToggling(false);
+      if (mountedRef.current) {
+        setToggling(false);
+      }
     }
   };
 
   if (loading) {
     return (
-      <div>
-        <Skeleton className="mb-6 h-8 w-56" />
+      <div className="space-y-6" role="status" aria-label="Loading users">
+        <Skeleton className="h-24 w-full rounded-[12px]" />
+        <Skeleton className="h-20 w-full rounded-[12px]" />
         <div className="space-y-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-16" />
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-16 rounded-[12px]" />
           ))}
         </div>
       </div>
@@ -102,148 +155,292 @@ const filtered = useMemo(() => {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-900 bg-red-950/40 p-8 text-center">
-        <h2 className="text-lg font-semibold text-red-100">Error loading users</h2>
-        <p className="mt-2 text-sm text-red-200">{error}</p>
-        <Button variant="danger" className="mt-4" onClick={load}>
-          Retry
-        </Button>
+      <div className="mx-auto max-w-3xl">
+        <Alert
+          variant="danger"
+          title="Error loading users"
+          action={
+            <Button variant="outline" size="sm" onClick={load}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       </div>
     );
   }
 
   return (
-    <div>
-      <header className="mb-6">
-        <h1 className="text-2xl font-bold sm:text-3xl">Manage Users</h1>
-        <p className="mt-1 text-slate-400">All registered platform users.</p>
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+              <UsersIcon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <Badge variant="neutral">{users.length} Registered</Badge>
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            Manage Users
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Inspect user accounts, filter by role or status, and enable or disable access.
+          </p>
+        </div>
       </header>
 
-      <Card className="mb-5">
-        <CardContent>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1 sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by email or ID..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-950/60 py-2 pl-10 pr-3 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/40"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              {['STUDENT', 'RECRUITER', 'ADMIN'].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setRoleFilter((prev) => (prev === r ? '' : r))}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                    roleFilter === r
-                      ? 'border-indigo-500 bg-indigo-500/15 text-indigo-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
+      {/* Search & Filters */}
+      <Card className="p-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
+          <div className="md:col-span-5">
+            <Input
+              id="admin-user-search"
+              label="Search Users"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Search by email or ID..."
+              leftIcon={<Search className="h-4 w-4" />}
+            />
           </div>
-        </CardContent>
+
+          <div className="md:col-span-3">
+            <Select
+              id="admin-user-status"
+              label="Account Status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(0);
+              }}
+              className="min-h-[44px]"
+            >
+              <option value="">All Statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="DISABLED">Disabled</option>
+            </Select>
+          </div>
+
+          <div className="md:col-span-4">
+            <Select
+              id="admin-user-sort"
+              label="Sort By"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setPage(0);
+              }}
+              className="min-h-[44px]"
+            >
+              <option value="idDesc">ID (Newest First)</option>
+              <option value="idAsc">ID (Oldest First)</option>
+              <option value="createdDesc">Registration Date</option>
+              <option value="emailAsc">Email (A–Z)</option>
+            </Select>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-4">
+          <span className="text-xs font-medium text-[#64748B]">Role:</span>
+          {ROLE_OPTIONS.map((r) => {
+            const active = roleFilter === r;
+            return (
+              <button
+                key={r || 'ALL'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setRoleFilter(r);
+                  setPage(0);
+                }}
+                className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                    : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                }`}
+              >
+                {r || 'ALL'}
+              </button>
+            );
+          })}
+        </div>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <UsersIcon className="h-5 w-5 text-indigo-300" />
-            Users ({filtered.length})
-          </CardTitle>
-          <CardDescription>Total registered: {users.length}</CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <UserX className="h-10 w-10 text-slate-600" />
-              <p className="mt-3 text-sm text-slate-400">No users found.</p>
-            </div>
-          ) : (
+      {/* Users List */}
+      {totalElements === 0 ? (
+        <EmptyState
+          icon={UserX}
+          title="No users found"
+          description="No registered users match your current search or filter selection."
+          actionLabel={search || roleFilter || statusFilter ? 'Clear Filters' : undefined}
+          onAction={() => {
+            setSearch('');
+            setRoleFilter('');
+            setStatusFilter('');
+            setPage(0);
+          }}
+        />
+      ) : (
+        <>
+          {/* Desktop Table */}
+          <Card className="hidden overflow-hidden lg:block">
             <div className="overflow-x-auto">
-              <table className="w-full text-left">
+              <table className="w-full border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-800 text-sm text-slate-400">
-<th className="px-5 py-3">ID</th>
-                    <th className="px-5 py-3">Email</th>
-                    <th className="px-5 py-3">Role</th>
-                    <th className="px-5 py-3">Status</th>
-                    <th className="px-5 py-3">Registered</th>
-                    <th className="px-5 py-3">Actions</th>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                    <th className="px-5 py-3.5">ID</th>
+                    <th className="px-4 py-3.5">Email</th>
+                    <th className="px-4 py-3.5">Role</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-4 py-3.5">Registered</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {filtered.map((u) => (
-                    <tr key={u.id} className="border-b border-slate-800/60 last:border-0">
-                      <td className="px-5 py-3 text-slate-400">{u.id}</td>
-                      <td className="px-5 py-3 font-medium text-slate-100">{u.email}</td>
-                      <td className="px-5 py-3">
-                        <Badge variant={roleVariant(u.role)}>{u.role}</Badge>
-                      </td>
-                      <td className="px-5 py-3">
-                        <Badge variant={u.enabled ? 'emerald' : 'red'}>
-                          {u.enabled ? 'Active' : 'Disabled'}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-3 text-slate-300">{formatDate(u.createdAt)}</td>
-                      <td className="px-5 py-3">
-                        <Button
-                          variant={u.enabled ? 'danger' : 'primary'}
-                          size="sm"
-                          onClick={() => confirmToggle(u, !u.enabled)}
-                          disabled={String(u.role).toUpperCase() === 'ADMIN' && u.enabled}
-                          title={
-                            String(u.role).toUpperCase() === 'ADMIN' && u.enabled
-                              ? 'Cannot disable the last/active ADMIN account'
-                              : u.enabled
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {paginatedUsers.map((u) => {
+                    const isProtectedAdmin =
+                      String(u.role).toUpperCase() === 'ADMIN' && Boolean(u.enabled);
+                    return (
+                      <tr key={u.id} className="hover:bg-[#F8FAFC]">
+                        <td className="px-5 py-4 text-xs font-medium text-[#64748B]">#{u.id}</td>
+                        <td className="px-4 py-4 font-medium text-[#0F172A]">{u.email}</td>
+                        <td className="px-4 py-4">
+                          <Badge variant={getRoleBadgeVariant(u.role)}>{u.role}</Badge>
+                        </td>
+                        <td className="px-4 py-4">
+                          <Badge variant={u.enabled ? 'success' : 'danger'}>
+                            {u.enabled ? 'Active' : 'Disabled'}
+                          </Badge>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4 text-xs text-[#64748B]">
+                          {formatShortDate(u.createdAt)}
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <Button
+                            variant={u.enabled ? 'danger' : 'primary'}
+                            size="sm"
+                            onClick={() => confirmToggle(u, !u.enabled)}
+                            disabled={isProtectedAdmin}
+                            title={
+                              isProtectedAdmin
+                                ? 'Cannot disable the last/active ADMIN account'
+                                : u.enabled
                                 ? 'Disable this user'
                                 : 'Enable this user'
-                          }
-                        >
-                          {u.enabled ? 'Disable' : 'Enable'}
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                            }
+                          >
+                            {u.enabled ? 'Disable' : 'Enable'}
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-          )}
-</CardContent>
-      </Card>
+          </Card>
 
+          {/* Mobile & Tablet Cards */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:hidden">
+            {paginatedUsers.map((u) => {
+              const isProtectedAdmin =
+                String(u.role).toUpperCase() === 'ADMIN' && Boolean(u.enabled);
+              return (
+                <Card key={u.id} className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#64748B]">ID #{u.id}</p>
+                      <p className="mt-0.5 truncate text-sm font-semibold text-[#0F172A]">
+                        {u.email}
+                      </p>
+                    </div>
+                    <Badge variant={u.enabled ? 'success' : 'danger'} className="shrink-0">
+                      {u.enabled ? 'Active' : 'Disabled'}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3">
+                    <div className="flex items-center gap-2">
+                      <Badge variant={getRoleBadgeVariant(u.role)}>{u.role}</Badge>
+                      <span className="text-xs text-[#64748B]">{formatShortDate(u.createdAt)}</span>
+                    </div>
+
+                    <Button
+                      variant={u.enabled ? 'danger' : 'primary'}
+                      size="sm"
+                      onClick={() => confirmToggle(u, !u.enabled)}
+                      disabled={isProtectedAdmin}
+                    >
+                      {u.enabled ? 'Disable' : 'Enable'}
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+
+          <Pagination
+            variant="light"
+            currentPage={safePage}
+            totalPages={totalPages}
+            pageSize={pageSize}
+            totalElements={totalElements}
+            loading={loading}
+            onPageChange={(nextPage) => setPage(nextPage)}
+            onPageSizeChange={(nextSize) => {
+              setPage(0);
+              setPageSize(nextSize);
+            }}
+          />
+        </>
+      )}
+
+      {/* Confirmation Dialog */}
       {confirmTarget ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/45 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-title"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+          <Card className="w-full max-w-md p-6 shadow-xl">
             <div className="flex items-center gap-3">
-              <ShieldAlert className="h-6 w-6 text-amber-300" />
-              <h2 id="confirm-title" className="text-lg font-semibold text-slate-50">
-                {confirmTarget.enabled ? 'Enable user' : 'Disable user'}
+              <span
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border ${
+                  confirmTarget.enabled
+                    ? 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]'
+                    : 'border-amber-200 bg-amber-50 text-[#D97706]'
+                }`}
+              >
+                <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <h2 id="confirm-title" className="text-lg font-semibold text-[#0F172A]">
+                {confirmTarget.enabled ? 'Enable User Account' : 'Disable User Account'}
               </h2>
             </div>
-            <p className="mt-3 text-sm text-slate-300">
-              Are you sure you want to <strong>{confirmTarget.enabled ? 'enable' : 'disable'}</strong>{' '}
-              <span className="font-medium text-slate-100">{confirmTarget.user.email}</span>?
+
+            <p className="mt-3 text-sm leading-6 text-[#64748B]">
+              Are you sure you want to{' '}
+              <strong className="text-[#0F172A]">
+                {confirmTarget.enabled ? 'enable' : 'disable'}
+              </strong>{' '}
+              <span className="font-medium text-[#0F172A]">{confirmTarget.user.email}</span>?
             </p>
+
             {!confirmTarget.enabled ? (
-              <p className="mt-2 text-xs text-amber-200/80">
-                A disabled user will not be able to log in. Jobs and data they created are preserved.
-              </p>
+              <Alert variant="warning" className="mt-3">
+                A disabled user cannot sign in and active tokens are invalidated. Existing jobs and
+                records remain preserved.
+              </Alert>
             ) : null}
-            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+
+            <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
               <Button
-                variant="ghost"
+                variant="outline"
                 onClick={() => setConfirmTarget(null)}
                 disabled={toggling}
               >
@@ -251,14 +448,14 @@ const filtered = useMemo(() => {
               </Button>
               <Button
                 variant={confirmTarget.enabled ? 'primary' : 'danger'}
-                onClick={applyToggle}
+                loading={toggling}
                 disabled={toggling}
-                aria-busy={toggling}
+                onClick={applyToggle}
               >
                 {toggling ? 'Saving...' : confirmTarget.enabled ? 'Enable' : 'Disable'}
               </Button>
             </div>
-          </div>
+          </Card>
         </div>
       ) : null}
     </div>

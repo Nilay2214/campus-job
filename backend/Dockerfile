@@ -25,12 +25,15 @@ FROM eclipse-temurin:17-jre-alpine
 
 WORKDIR /app
 
-# Create a non-root user
+# Create a non-root user and writable resume storage directories (including Render Persistent Disk mount path)
 RUN addgroup -S spring \
-    && adduser -S spring -G spring
+    && adduser -S spring -G spring \
+    && mkdir -p /app/uploads/resumes /var/data/uploads/resumes \
+    && chown -R spring:spring /app /var/data/uploads \
+    && chmod -R 755 /var/data/uploads
 
 # Copy the executable JAR
-COPY --from=build /app/target/placement-management-1.0.0.jar app.jar
+COPY --from=build --chown=spring:spring /app/target/placement-management-1.0.0.jar app.jar
 
 # Run as a non-root user
 USER spring:spring

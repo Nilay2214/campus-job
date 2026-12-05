@@ -1,92 +1,114 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Download,
+  RefreshCw,
+  Sparkles,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
 import recruiterApplicationService from '../../services/recruiterApplicationService';
 import { getResumeBlobUrl } from '../../services/resumeService';
-
-import LoadingSkeleton from '../../components/jobs/LoadingSkeleton';
-import ErrorState from '../../components/jobs/ErrorState';
-import EmptyState from '../../components/jobs/EmptyState';
 import Pagination from '../../components/jobs/Pagination';
+import Alert from '../../components/ui/Alert';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import EmptyState from '../../components/ui/EmptyState';
+import Select from '../../components/ui/Select';
+import Skeleton from '../../components/ui/Skeleton';
+import {
+  extractSectionError,
+  formatShortDate,
+  getApplicationStatusMeta,
+} from '../../utils/recruiterDashboardUtils';
 
-const statusOptions = [
-  { value: '', label: 'ALL' },
-  { value: 'PENDING', label: 'PENDING' },
-  { value: 'SHORTLISTED', label: 'SHORTLISTED' },
-  { value: 'REJECTED', label: 'REJECTED' },
-  { value: 'SELECTED', label: 'SELECTED' },
+const STATUS_OPTIONS = [
+  { value: '', label: 'All Statuses' },
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'SHORTLISTED', label: 'Shortlisted' },
+  { value: 'SELECTED', label: 'Selected' },
+  { value: 'REJECTED', label: 'Rejected' },
 ];
 
-const statusBadgeClass = (status) => {
-  const s = String(status ?? '').trim().toUpperCase();
-
-  if (s === 'PENDING') return 'bg-blue-900/40 text-blue-200 border-blue-800/60';
-  if (s === 'SHORTLISTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-  if (s === 'REJECTED') return 'bg-red-900/40 text-red-200 border-red-800/60';
-  if (s === 'SELECTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-
-  return 'bg-slate-800 text-slate-200 border-slate-700';
+const STATUS_ICONS = {
+  PENDING: Clock,
+  SHORTLISTED: Sparkles,
+  SELECTED: CheckCircle2,
+  REJECTED: XCircle,
 };
 
-const formatDate = (value) => {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+const ApplicationStatusBadge = ({ status }) => {
+  const meta = getApplicationStatusMeta(status);
+  const key = String(status ?? '').trim().toUpperCase();
+  const Icon = STATUS_ICONS[key] || Clock;
+  return (
+    <Badge variant={meta.variant}>
+      <Icon className="h-3 w-3" aria-hidden="true" />
+      <span>{meta.label}</span>
+    </Badge>
+  );
 };
 
 const RecruiterApplications = () => {
   const navigate = useNavigate();
   const { jobId } = useParams();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
   const [applicationsPage, setApplicationsPage] = useState(null);
 
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
   const [status, setStatus] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  const [resumeLoadingId, setResumeLoadingId] = useState(null);
+
+  const mountedRef = useRef(true);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const applications = applicationsPage?.content ?? [];
   const totalPages = applicationsPage?.totalPages ?? 0;
   const totalElements = applicationsPage?.totalElements ?? 0;
 
   const fetchApplications = useCallback(async () => {
+    const seq = ++seqRef.current;
     setLoading(true);
     setError('');
-
-try {
+    try {
       const params = { page, size, sortBy: 'appliedAt', direction: 'desc' };
       if (jobId) params.jobId = jobId;
       if (status) params.status = status;
 
       const data = await recruiterApplicationService.getRecruiterApplications(params);
+      if (!mountedRef.current || seqRef.current !== seq) return;
       setApplicationsPage(data ?? null);
     } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to load applications';
+      if (!mountedRef.current || seqRef.current !== seq || e?.status === 401) return;
+      const msg = extractSectionError(e, 'Failed to load applications');
       setError(msg);
-      toast.error(msg);
       setApplicationsPage(null);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [page, size, jobId, status]);
 
   useEffect(() => {
     fetchApplications();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchApplications]);
 
   const filteredApplications = useMemo(() => {
@@ -95,10 +117,8 @@ try {
     return list.filter((a) => String(a?.status ?? '').trim().toUpperCase() === status);
   }, [applications, status]);
 
-  const [resumeLoadingId, setResumeLoadingId] = useState(null);
-
   const onDownloadResume = async (studentId) => {
-    if (!studentId) return;
+    if (!studentId || resumeLoadingId) return;
     setResumeLoadingId(studentId);
     try {
       const blobUrl = await getResumeBlobUrl(studentId);
@@ -111,13 +131,14 @@ try {
     } catch {
       toast.error('Failed to load resume.');
     } finally {
-      setResumeLoadingId(null);
+      if (mountedRef.current) {
+        setResumeLoadingId(null);
+      }
     }
   };
 
   const onUpdateStatus = async (applicationId, nextStatus) => {
-    if (!applicationId) return;
-
+    if (!applicationId || updatingId) return;
     const ok = window.confirm(`Change status to ${nextStatus}?`);
     if (!ok) return;
 
@@ -125,234 +146,399 @@ try {
     setError('');
     try {
       await recruiterApplicationService.updateApplicationStatus(applicationId, nextStatus);
+      if (!mountedRef.current) return;
       toast.success(`Status updated to ${nextStatus}`);
       await fetchApplications();
     } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to update status';
-      setError(msg);
-      toast.error(msg);
+      if (e?.status !== 401) {
+        const msg = extractSectionError(e, 'Failed to update status');
+        toast.error(msg);
+      }
     } finally {
-      setUpdatingId(null);
+      if (mountedRef.current) {
+        setUpdatingId(null);
+      }
     }
   };
 
-  const renderApplicationRow = (app) => {
-    const studentId = app?.studentId;
-    const studentName = app?.studentName ?? '—';
-    const email = app?.studentEmail ?? '—';
-    const phone = app?.studentPhone ?? '—';
-    const branch = app?.studentBranch ?? '—';
-    const cgpa = app?.studentCgpa ?? '—';
-    const skills = app?.studentSkills ?? '';
-    const skillsText = Array.isArray(skills) ? skills.join(', ') : String(skills ?? '');
-
-    const appliedText = formatDate(app?.appliedAt);
-
-    const applicationStatus = String(app?.status ?? 'PENDING').trim().toUpperCase();
-    const badgeClass = statusBadgeClass(applicationStatus);
-
-    const jobTitle = app?.jobTitle ?? '—';
-    const resumeUrl = app?.studentResumeUrl ?? '';
-    const applicationId = app?.id;
-
-    const isUpdating = updatingId === applicationId;
-
-    return (
-      <tr key={app?.id ?? `${studentId}-${jobTitle}-${appliedText}`} className="border-t border-slate-800">
-        <td className="px-4 py-3">
-          <div className="font-medium text-slate-50">{studentName}</div>
-          <div className="text-sm text-slate-400">{email}</div>
-          <div className="text-sm text-slate-300">Phone: {phone}</div>
-        </td>
-        <td className="px-4 py-3 text-sm text-slate-300">{jobTitle}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{branch}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{cgpa}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{skillsText || '—'}</td>
-        <td className="px-4 py-3 text-sm text-slate-300">{appliedText}</td>
-        <td className="px-4 py-3">
-          <span
-            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${badgeClass}`}
-            aria-label={`Status: ${applicationStatus}`}
-          >
-            {applicationStatus}
-          </span>
-        </td>
-        <td className="px-4 py-3">
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!studentId) return;
-                navigate(`/recruiter/candidates/${studentId}`);
-              }}
-              className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-              aria-label="View Profile"
-              disabled={!studentId}
-            >
-              View Profile
-            </button>
-
-            {resumeUrl ? (
-              <button
-                type="button"
-                onClick={() => onDownloadResume(studentId)}
-                disabled={resumeLoadingId === studentId}
-                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 text-center font-medium focus:outline-none focus:ring-2 focus:ring-slate-400 disabled:opacity-60"
-                aria-label="Download Resume"
-              >
-                {resumeLoadingId === studentId ? 'Loading...' : 'Resume'}
-              </button>
-            ) : null}
-
-            <div className="flex flex-wrap gap-2">
-              {applicationStatus !== 'SHORTLISTED' ? (
-                <button
-                  type="button"
-                  onClick={() => onUpdateStatus(applicationId, 'SHORTLISTED')}
-                  className="px-2 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-slate-400"
-                  aria-label="Shortlist"
-                  disabled={!applicationId || isUpdating}
-                >
-                  Shortlist
-                </button>
-              ) : null}
-
-              {applicationStatus !== 'REJECTED' ? (
-                <button
-                  type="button"
-                  onClick={() => onUpdateStatus(applicationId, 'REJECTED')}
-                  className="px-2 py-2 rounded-lg bg-red-900/30 hover:bg-red-900/40 text-red-100 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-red-300"
-                  aria-label="Reject"
-                  disabled={!applicationId || isUpdating}
-                >
-                  Reject
-                </button>
-              ) : null}
-
-              {applicationStatus !== 'SELECTED' ? (
-                <button
-                  type="button"
-                  onClick={() => onUpdateStatus(applicationId, 'SELECTED')}
-                  className="px-2 py-2 rounded-lg bg-emerald-900/30 hover:bg-emerald-900/40 text-emerald-100 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-300"
-                  aria-label="Select"
-                  disabled={!applicationId || isUpdating}
-                >
-                  Select
-                </button>
-              ) : null}
-            </div>
-          </div>
-        </td>
-      </tr>
-    );
-  };
-
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 p-4 sm:p-6">
-      <div className="max-w-6xl mx-auto">
-        <header className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold">Recruiter Applications</h1>
-          <p className="text-slate-300 mt-1">
-            {jobId ? `Candidates for job ID: ${jobId}` : 'All candidates across your jobs'}
-          </p>
-        </header>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <label htmlFor="status" className="block text-sm text-slate-300 font-medium">
-                Status
-              </label>
-              <select
-                id="status"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value);
-                  setPage(0);
-                }}
-                className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                aria-label="Filter status"
-              >
-                {statusOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={() => setPage(0)}
-                className="w-full rounded-lg px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                aria-label="Refresh"
-              >
-                Refresh
-              </button>
-            </div>
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 md:flex-row md:items-center md:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+              <ClipboardList className="h-4 w-4" aria-hidden="true" />
+            </span>
+            {!loading && !error ? (
+              <Badge variant="neutral">{totalElements} Applications</Badge>
+            ) : null}
           </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            Recruiter Applications
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            {jobId
+              ? `Reviewing applicants for Job #${jobId}`
+              : 'Screen candidates, download resumes, and update hiring decisions.'}
+          </p>
         </div>
 
-        <div className="mt-6">
-          {loading ? (
-            <LoadingSkeleton count={8} />
-          ) : error ? (
-            <ErrorState
-              title="Error loading applications"
-              message={error}
-              loading={loading}
-              onRetry={fetchApplications}
-            />
-          ) : filteredApplications.length === 0 ? (
-            <EmptyState
-              title="No Applications"
-              message="No students have applied for this job yet."
-              actionLabel="Back to Jobs"
-              onAction={() => navigate('/recruiter/jobs')}
-            />
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="min-w-[1100px] w-full text-left">
-                  <thead>
-                    <tr className="text-slate-300 text-sm">
-                      <th className="px-4 py-3">Student</th>
-                      <th className="px-4 py-3">Job</th>
-                      <th className="px-4 py-3">Branch</th>
-                      <th className="px-4 py-3">CGPA</th>
-                      <th className="px-4 py-3">Skills</th>
-                      <th className="px-4 py-3">Applied Date</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>{filteredApplications.map(renderApplicationRow)}</tbody>
-                </table>
-              </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          {jobId ? (
+            <Link
+              to="/recruiter/applications"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
+            >
+              <ArrowLeft className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+              <span>All Applications</span>
+            </Link>
+          ) : null}
 
-              <div className="mt-6">
-                <Pagination
-                  currentPage={page}
-                  totalPages={totalPages}
-                  pageSize={size}
-                  totalElements={totalElements}
-                  loading={loading}
-                  onPageChange={(nextPage) => setPage(nextPage)}
-                  onPageSizeChange={(nextSize) => {
-                    setPage(0);
-                    setSize(nextSize);
-                  }}
-                />
-              </div>
-            </>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            loading={loading}
+            disabled={loading}
+            onClick={() => {
+              setPage(0);
+              fetchApplications();
+            }}
+            aria-label="Refresh"
+            className="min-h-[40px]"
+          >
+            {!loading ? <RefreshCw className="h-4 w-4" aria-hidden="true" /> : null}
+            <span>Refresh</span>
+          </Button>
         </div>
-      </div>
+      </header>
+
+      {/* Filter Bar */}
+      <Card className="p-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 md:items-end">
+          <Select
+            id="status"
+            label="Filter by Status"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(0);
+            }}
+            aria-label="Filter status"
+            className="min-h-[44px]"
+          >
+            {STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </Card>
+
+      {/* Main Content */}
+      {loading ? (
+        <div className="space-y-3" role="status" aria-label="Loading applications">
+          {[1, 2, 3, 4].map((idx) => (
+            <Skeleton key={idx} className="h-24 w-full rounded-[12px]" />
+          ))}
+        </div>
+      ) : error ? (
+        <Alert
+          variant="danger"
+          title="Error loading applications"
+          action={
+            <Button variant="outline" size="sm" onClick={fetchApplications}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
+      ) : filteredApplications.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="No Applications"
+          description="No student applications match the selected filter criteria yet."
+          actionLabel="Back to Jobs"
+          onAction={() => navigate('/recruiter/jobs')}
+        />
+      ) : (
+        <>
+          {/* Desktop Table */}
+          <Card className="hidden overflow-hidden lg:block">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                    <th className="px-5 py-3.5">Candidate</th>
+                    <th className="px-4 py-3.5">Role</th>
+                    <th className="px-4 py-3.5">Academics &amp; Skills</th>
+                    <th className="px-4 py-3.5">Applied</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {filteredApplications.map((app) => {
+                    const studentId = app?.studentId;
+                    const applicationId = app?.id;
+                    const applicationStatus = String(app?.status ?? 'PENDING')
+                      .trim()
+                      .toUpperCase();
+                    const isUpdating = updatingId === applicationId;
+                    const skillsText = Array.isArray(app?.studentSkills)
+                      ? app.studentSkills.join(', ')
+                      : String(app?.studentSkills ?? '').trim();
+
+                    return (
+                      <tr
+                        key={applicationId ?? `${studentId}-${app?.jobTitle}-${app?.appliedAt}`}
+                        className="hover:bg-[#F8FAFC]"
+                      >
+                        <td className="px-5 py-4">
+                          <p className="font-semibold text-[#0F172A]">
+                            {app?.studentName || app?.studentEmail || 'Candidate'}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#64748B]">{app?.studentEmail ?? '—'}</p>
+                          {app?.studentPhone ? (
+                            <p className="mt-0.5 text-xs text-[#64748B]">
+                              Phone: {app.studentPhone}
+                            </p>
+                          ) : null}
+                        </td>
+
+                        <td className="px-4 py-4 text-xs font-medium text-[#0F172A]">
+                          {app?.jobTitle ?? '—'}
+                        </td>
+
+                        <td className="max-w-xs px-4 py-4 text-xs text-[#64748B]">
+                          <p className="font-medium text-[#0F172A]">
+                            {[app?.studentBranch, app?.studentCgpa ? `CGPA ${app.studentCgpa}` : null]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </p>
+                          <p className="mt-0.5 truncate">{skillsText || '—'}</p>
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-4 text-xs text-[#64748B]">
+                          {formatShortDate(app?.appliedAt)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <ApplicationStatusBadge status={applicationStatus} />
+                        </td>
+
+                        <td className="px-5 py-4 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              disabled={!studentId}
+                              onClick={() => studentId && navigate(`/recruiter/candidates/${studentId}`)}
+                              aria-label="View Profile"
+                            >
+                              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>View Profile</span>
+                            </Button>
+
+                            {app?.studentResumeUrl ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                loading={resumeLoadingId === studentId}
+                                disabled={Boolean(resumeLoadingId)}
+                                onClick={() => onDownloadResume(studentId)}
+                                aria-label="Download Resume"
+                              >
+                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Resume</span>
+                              </Button>
+                            ) : null}
+
+                            {applicationStatus !== 'SHORTLISTED' ? (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={!applicationId || isUpdating}
+                                onClick={() => onUpdateStatus(applicationId, 'SHORTLISTED')}
+                                aria-label="Shortlist"
+                              >
+                                Shortlist
+                              </Button>
+                            ) : null}
+
+                            {applicationStatus !== 'SELECTED' ? (
+                              <Button
+                                type="button"
+                                variant="success"
+                                size="sm"
+                                disabled={!applicationId || isUpdating}
+                                onClick={() => onUpdateStatus(applicationId, 'SELECTED')}
+                                aria-label="Select"
+                              >
+                                Select
+                              </Button>
+                            ) : null}
+
+                            {applicationStatus !== 'REJECTED' ? (
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                disabled={!applicationId || isUpdating}
+                                onClick={() => onUpdateStatus(applicationId, 'REJECTED')}
+                                aria-label="Reject"
+                              >
+                                Reject
+                              </Button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          {/* Mobile & Tablet Card Grid */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:hidden">
+            {filteredApplications.map((app) => {
+              const studentId = app?.studentId;
+              const applicationId = app?.id;
+              const applicationStatus = String(app?.status ?? 'PENDING').trim().toUpperCase();
+              const isUpdating = updatingId === applicationId;
+              const skillsText = Array.isArray(app?.studentSkills)
+                ? app.studentSkills.join(', ')
+                : String(app?.studentSkills ?? '').trim();
+
+              return (
+                <Card
+                  key={applicationId ?? `${studentId}-${app?.jobTitle}-${app?.appliedAt}`}
+                  className="flex flex-col justify-between p-5"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="truncate text-base font-semibold text-[#0F172A]">
+                          {app?.studentName || app?.studentEmail || 'Candidate'}
+                        </h2>
+                        <p className="mt-0.5 truncate text-xs text-[#64748B]">
+                          {app?.jobTitle ?? '—'}
+                        </p>
+                      </div>
+                      <ApplicationStatusBadge status={applicationStatus} />
+                    </div>
+
+                    <div className="mt-3 space-y-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#64748B]">
+                      <p className="truncate">
+                        Email: <span className="text-[#0F172A]">{app?.studentEmail ?? '—'}</span>
+                      </p>
+                      <p>
+                        Branch / CGPA:{' '}
+                        <span className="font-medium text-[#0F172A]">
+                          {[app?.studentBranch, app?.studentCgpa ? `CGPA ${app.studentCgpa}` : null]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </span>
+                      </p>
+                      <p className="truncate">
+                        Skills: <span className="text-[#0F172A]">{skillsText || '—'}</span>
+                      </p>
+                      <p>Applied: {formatShortDate(app?.appliedAt)}</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-4">
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        disabled={!studentId}
+                        onClick={() => studentId && navigate(`/recruiter/candidates/${studentId}`)}
+                        className="flex-1"
+                      >
+                        View Profile
+                      </Button>
+                      {app?.studentResumeUrl ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={resumeLoadingId === studentId}
+                          disabled={Boolean(resumeLoadingId)}
+                          onClick={() => onDownloadResume(studentId)}
+                        >
+                          Resume
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {applicationStatus !== 'SHORTLISTED' ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={!applicationId || isUpdating}
+                          onClick={() => onUpdateStatus(applicationId, 'SHORTLISTED')}
+                          className="flex-1"
+                        >
+                          Shortlist
+                        </Button>
+                      ) : null}
+                      {applicationStatus !== 'SELECTED' ? (
+                        <Button
+                          type="button"
+                          variant="success"
+                          size="sm"
+                          disabled={!applicationId || isUpdating}
+                          onClick={() => onUpdateStatus(applicationId, 'SELECTED')}
+                          className="flex-1"
+                        >
+                          Select
+                        </Button>
+                      ) : null}
+                      {applicationStatus !== 'REJECTED' ? (
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="sm"
+                          disabled={!applicationId || isUpdating}
+                          onClick={() => onUpdateStatus(applicationId, 'REJECTED')}
+                          className="flex-1"
+                        >
+                          Reject
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+
+          <Pagination
+            variant="light"
+            currentPage={page}
+            totalPages={totalPages}
+            pageSize={size}
+            totalElements={totalElements}
+            loading={loading}
+            onPageChange={(nextPage) => setPage(nextPage)}
+            onPageSizeChange={(nextSize) => {
+              setPage(0);
+              setSize(nextSize);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };

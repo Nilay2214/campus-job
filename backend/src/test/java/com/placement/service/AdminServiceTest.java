@@ -44,9 +44,9 @@ class AdminServiceTest {
     }
 
     @Test
-    void updateUserStatus_whenDisable_persistsEnabledFalse_andReturnsUpdated() {
+    void updateUserStatus_whenDisable_persistsEnabledFalse_incrementsTokenVersion_andReturnsUpdated() {
         Long userId = 7L;
-        User user = User.builder().id(userId).email("student@example.com").role(User.Role.STUDENT).enabled(true).build();
+        User user = User.builder().id(userId).email("student@example.com").role(User.Role.STUDENT).enabled(true).tokenVersion(0).build();
 
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -55,6 +55,7 @@ class AdminServiceTest {
 
         assertNotNull(result);
         assertFalse(result.isEnabled());
+        assertEquals(1, user.getTokenVersion());
         assertEquals(userId, result.getId());
         assertEquals("STUDENT", result.getRole());
         assertEquals("student@example.com", result.getEmail());
@@ -64,9 +65,9 @@ class AdminServiceTest {
     }
 
     @Test
-    void updateUserStatus_whenEnable_persistsEnabledTrue() {
+    void updateUserStatus_whenEnable_persistsEnabledTrue_andIncrementsTokenVersion() {
         Long userId = 8L;
-        User user = User.builder().id(userId).email("recruiter@example.com").role(User.Role.RECRUITER).enabled(false).build();
+        User user = User.builder().id(userId).email("recruiter@example.com").role(User.Role.RECRUITER).enabled(false).tokenVersion(1).build();
 
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -75,6 +76,7 @@ class AdminServiceTest {
 
         assertNotNull(result);
         assertTrue(result.isEnabled());
+        assertEquals(2, user.getTokenVersion());
         assertEquals("RECRUITER", result.getRole());
 
         verify(userRepository).save(user);

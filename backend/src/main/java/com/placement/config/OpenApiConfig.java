@@ -8,10 +8,12 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.security.SecurityScheme.In;
 import io.swagger.v3.oas.models.security.SecurityScheme.Type;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
+@ConditionalOnProperty(name = "springdoc.api-docs.enabled", havingValue = "true", matchIfMissing = true)
 public class OpenApiConfig {
 
     @Bean
@@ -21,8 +23,7 @@ public class OpenApiConfig {
                 .version("v1.0.0")
                 .description("REST API documentation for the Campus Job platform.")
                 .contact(new Contact()
-                        .name("Development Team")
-                        .email("support@example.com"));
+                        .name("Campus Job Engineering"));
 
         SecurityScheme jwtScheme = new SecurityScheme()
                 .type(Type.HTTP)

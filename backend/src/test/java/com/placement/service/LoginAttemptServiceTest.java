@@ -16,6 +16,17 @@ class LoginAttemptServiceTest {
         return new LoginAttemptService(maxAttempts, lockoutMinutes, maxRegistrations, regWindowMinutes);
     }
 
+    @Test
+    void cacheEntriesRemainBoundedUnderKeyFlood() {
+        LoginAttemptService service = new LoginAttemptService(5, 15, 3, 60, 100);
+        for (int i = 0; i < 250; i++) {
+            service.onFailedAttempt("attacker" + i + "@example.com");
+            service.isRegistrationAllowed("attacker" + i + "@example.com");
+        }
+        assertTrue(service.getTrackedAttemptCount() <= 100);
+        assertTrue(service.getTrackedRegistrationCount() <= 100);
+    }
+
     // ---------- Login lockout ----------
 
     @Test

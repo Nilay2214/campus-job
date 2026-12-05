@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -31,6 +32,8 @@ import java.util.stream.Collectors;
 @Transactional
 public class RecruiterApplicationService {
 
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("appliedAt", "status", "id");
+
     private final ApplicationRepository applicationRepository;
     private final JobRepository jobRepository;
     private final UserRepository userRepository;
@@ -39,28 +42,30 @@ public class RecruiterApplicationService {
     private User getCurrentRecruiter() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email)
+                .or(() -> userRepository.findByEmailIgnoreCase(email))
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 
-private List<Job> getOwnedJobs(User recruiter) {
+    private List<Job> getOwnedJobs(User recruiter) {
         // DB-scoped query (returns only this recruiter's jobs) instead of loading ALL
         // jobs into memory and filtering in Java. Avoids a full-table scan / N+1 pattern.
         return jobRepository.findByRecruiter_Id(recruiter.getId());
     }
 
-/**
+    /**
      * List applications across all jobs owned by the recruiter.
      *
      * @param status optional status filter (PENDING, SHORTLISTED, SELECTED, REJECTED) applied server-side
      *               so filtering stays consistent with server-side pagination.
      */
+    @Transactional(readOnly = true)
     public Page<ApplicationDTO> listApplications(int page, int size, String sortBy, String direction, Long jobId, String status) {
         User recruiter = getCurrentRecruiter();
         List<Job> ownedJobs = getOwnedJobs(recruiter);
 
         int safePage = Math.max(page, 0);
         int safeSize = (size <= 0 || size > 100) ? 10 : size;
-        String effectiveSortBy = (sortBy == null || sortBy.isBlank()) ? "appliedAt" : sortBy;
+        String effectiveSortBy = (sortBy == null || !ALLOWED_SORT_FIELDS.contains(sortBy.trim())) ? "appliedAt" : sortBy.trim();
         Sort.Direction effectiveDir = "asc".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(effectiveDir, effectiveSortBy));
 
@@ -69,6 +74,17 @@ private List<Job> getOwnedJobs(User recruiter) {
                 && !normalizedStatus.equals("PENDING") && !normalizedStatus.equals("SHORTLISTED")
                 && !normalizedStatus.equals("SELECTED") && !normalizedStatus.equals("REJECTED")) {
             throw new IllegalArgumentException("Invalid application status: " + normalizedStatus);
+        }
+
+        if (jobId != null) {
+            boolean ownsTargetJob = ownedJobs.stream().anyMatch(j -> Objects.equals(j.getId(), jobId));
+            if (!ownsTargetJob) {
+                throw new ResourceNotFoundException("Job not found or not owned by you");
+            }
+        }
+
+        if (ownedJobs.isEmpty()) {
+            return Page.empty(pageable);
         }
 
         Page<Application> appPage;
@@ -83,6 +99,26 @@ private List<Job> getOwnedJobs(User recruiter) {
         }
 
         return appPage.map(mapperService::applicationToDTO);
+    }
+
+    /**
+     * Retrieve candidate details & applications scoped strictly to jobs owned by the recruiter.
+     * Rejects access with 404 if the student has not applied to any job owned by this recruiter.
+     */
+    @Transactional(readOnly = true)
+    public List<ApplicationDTO> getCandidateApplications(Long studentId) {
+        if (studentId == null) {
+            throw new ResourceNotFoundException("Candidate not found");
+        }
+        User recruiter = getCurrentRecruiter();
+        List<Application> apps = applicationRepository.findByStudentIdAndJobRecruiterIdOrderByAppliedAtDesc(
+                studentId, recruiter.getId());
+        if (apps == null || apps.isEmpty()) {
+            throw new ResourceNotFoundException("Candidate not found or has not applied to your jobs");
+        }
+        return apps.stream()
+                .map(mapperService::applicationToDTO)
+                .collect(Collectors.toList());
     }
 
     /**

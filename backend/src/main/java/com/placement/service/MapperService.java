@@ -7,6 +7,7 @@ import com.placement.dto.CompanyRequest;
 import com.placement.dto.CompanyResponse;
 import com.placement.dto.JobDTO;
 import com.placement.dto.JobDetailDTO;
+import com.placement.dto.StudentProfileDTO;
 import com.placement.entity.Application;
 import com.placement.entity.Company;
 import com.placement.entity.Job;
@@ -165,5 +166,29 @@ if (recruiter != null) {
             .studentSkills(student != null ? student.getSkills() : null)
             .studentResumeUrl(student != null ? student.getResumeUrl() : null)
             .build();
+    }
+
+    public StudentProfileDTO studentProfileToDTO(StudentProfile profile) {
+        if (profile == null) {
+            return null;
+        }
+        User user = profile.getUser();
+        return StudentProfileDTO.builder()
+                .id(profile.getId())
+                .email(user != null ? user.getEmail() : null)
+                .fullName(profile.getFullName())
+                .phone(profile.getPhone())
+                .department(profile.getDepartment())
+                .branch(profile.getBranch())
+                .cgpa(profile.getCgpa())
+                .resumeUrl(profile.getResumeUrl())
+                .skills(profile.getSkills())
+                .graduationYear(profile.getGraduationYear())
+                .linkedInUrl(profile.getLinkedInUrl())
+                .githubUrl(profile.getGithubUrl())
+                .portfolioUrl(profile.getPortfolioUrl())
+                .address(profile.getAddress())
+                .aboutMe(profile.getAboutMe())
+                .build();
     }
 }

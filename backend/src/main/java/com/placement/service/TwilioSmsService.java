@@ -64,7 +64,7 @@ public class TwilioSmsService implements SmsService {
                 log.info("SMS successfully dispatched via Twilio to {}", maskPhoneNumber(phoneNumber));
                 return true;
             } else {
-                log.error("Twilio SMS failed with HTTP status {}: {}", response.statusCode(), response.body());
+                log.error("Twilio SMS failed with HTTP status {} for recipient {}", response.statusCode(), maskPhoneNumber(phoneNumber));
                 return false;
             }
         } catch (Exception ex) {

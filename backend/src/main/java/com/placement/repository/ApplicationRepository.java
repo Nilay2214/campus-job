@@ -32,4 +32,8 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     Page<Application> findByJobInAndStatus(List<Job> jobs, String status, Pageable pageable);
 
     Page<Application> findByJobIdAndJobInAndStatus(Long jobId, List<Job> jobs, String status, Pageable pageable);
+
+    boolean existsByStudentIdAndJobRecruiterId(Long studentId, Long recruiterId);
+
+    List<Application> findByStudentIdAndJobRecruiterIdOrderByAppliedAtDesc(Long studentId, Long recruiterId);
 }

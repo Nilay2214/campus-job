@@ -196,6 +196,59 @@ class JobControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/students/jobs/active/list allows boundary page sizes 1 and 100")
+    @WithMockUser(roles = {"STUDENT"})
+    void getActiveJobs_boundaryPaginationSizesAllowed() throws Exception {
+        Page<JobDTO> page = new PageImpl<>(List.of());
+        Mockito.when(jobService.getActiveJobs(0, 1)).thenReturn(page);
+        Mockito.when(jobService.getActiveJobs(0, 100)).thenReturn(page);
+
+        mockMvc.perform(get("/api/students/jobs/active/list")
+                        .param("pageNumber", "0")
+                        .param("pageSize", "1"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/students/jobs/active/list")
+                        .param("pageNumber", "0")
+                        .param("pageSize", "100"))
+                .andExpect(status().isOk());
+
+        Mockito.verify(jobService).getActiveJobs(0, 1);
+        Mockito.verify(jobService).getActiveJobs(0, 100);
+    }
+
+    @Test
+    @DisplayName("GET /api/students/jobs/active/list rejects negative pageNumber and oversized pageSize with 400")
+    @WithMockUser(roles = {"STUDENT"})
+    void getActiveJobs_invalidPagination_returns400() throws Exception {
+        mockMvc.perform(get("/api/students/jobs/active/list")
+                        .param("pageNumber", "-1")
+                        .param("pageSize", "10"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", containsString("pageNumber must be >= 0")));
+
+        mockMvc.perform(get("/api/students/jobs/active/list")
+                        .param("pageNumber", "0")
+                        .param("pageSize", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", containsString("pageSize must be between 1 and 100")));
+
+        mockMvc.perform(get("/api/students/jobs/active/list")
+                        .param("pageNumber", "0")
+                        .param("pageSize", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", containsString("pageSize must be between 1 and 100")));
+
+        mockMvc.perform(get("/api/students/jobs/active/list")
+                        .param("pageNumber", "0")
+                        .param("pageSize", "1000000"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error", containsString("pageSize must be between 1 and 100")));
+
+        Mockito.verifyNoInteractions(jobService);
+    }
+
+    @Test
     @DisplayName("GET /api/students/jobs returns 403 for unauthorized role")
     @WithMockUser(roles = {"STUDENT"})
     void auth_isEnforced_byPreAuthorize() throws Exception {

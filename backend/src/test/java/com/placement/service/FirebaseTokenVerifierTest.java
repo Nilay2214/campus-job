@@ -131,4 +131,93 @@ class FirebaseTokenVerifierTest {
 
         assertThrows(BadCredentialsException.class, () -> verifier.verifyToken("expired-token"));
     }
+
+    @Test
+    void verifyToken_whenTokenExpiredClaim_throwsBadCredentials() throws Exception {
+        Jwt jwt = new Jwt(
+                "mock-token-value",
+                Instant.now().minusSeconds(7200),
+                Instant.now().minusSeconds(60),
+                Map.of("alg", "RS256"),
+                Map.of(
+                        "iss", new URL("https://securetoken.google.com/test-project-123"),
+                        "aud", List.of("test-project-123"),
+                        "sub", "uid-1",
+                        "email", "user@example.com",
+                        "email_verified", true
+                )
+        );
+
+        when(jwtDecoder.decode("expired-claim-token")).thenReturn(jwt);
+
+        assertThrows(BadCredentialsException.class, () -> verifier.verifyToken("expired-claim-token"));
+    }
+
+    @Test
+    void verifyToken_whenAudienceMismatch_throwsBadCredentials() throws Exception {
+        Jwt jwt = new Jwt(
+                "mock-token-value",
+                Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600),
+                Map.of("alg", "RS256"),
+                Map.of(
+                        "iss", new URL("https://securetoken.google.com/test-project-123"),
+                        "aud", List.of("unrelated-project"),
+                        "sub", "uid-1",
+                        "email", "user@example.com",
+                        "email_verified", true
+                )
+        );
+
+        when(jwtDecoder.decode("wrong-audience-token")).thenReturn(jwt);
+
+        assertThrows(BadCredentialsException.class, () -> verifier.verifyToken("wrong-audience-token"));
+    }
+
+    @Test
+    void verifyToken_whenEmailNotVerified_throwsBadCredentials() throws Exception {
+        Jwt jwt = new Jwt(
+                "mock-token-value",
+                Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600),
+                Map.of("alg", "RS256"),
+                Map.of(
+                        "iss", new URL("https://securetoken.google.com/test-project-123"),
+                        "aud", List.of("test-project-123"),
+                        "sub", "uid-1",
+                        "email", "unverified@example.com",
+                        "email_verified", false
+                )
+        );
+
+        when(jwtDecoder.decode("unverified-email-token")).thenReturn(jwt);
+
+        assertThrows(BadCredentialsException.class, () -> verifier.verifyToken("unverified-email-token"));
+    }
+
+    @Test
+    void verifyToken_whenEmailVerifiedClaimMissing_throwsBadCredentials() throws Exception {
+        Jwt jwt = new Jwt(
+                "mock-token-value",
+                Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600),
+                Map.of("alg", "RS256"),
+                Map.of(
+                        "iss", new URL("https://securetoken.google.com/test-project-123"),
+                        "aud", List.of("test-project-123"),
+                        "sub", "uid-1",
+                        "email", "missing-verified@example.com"
+                )
+        );
+
+        when(jwtDecoder.decode("missing-verified-token")).thenReturn(jwt);
+
+        assertThrows(BadCredentialsException.class, () -> verifier.verifyToken("missing-verified-token"));
+    }
+
+    @Test
+    void verifyToken_whenProjectIdNotConfigured_failsClosedWithBadCredentials() {
+        FirebaseTokenVerifier unconfiguredVerifier = new FirebaseTokenVerifier(jwtDecoder, "");
+        assertThrows(BadCredentialsException.class, () -> unconfiguredVerifier.verifyToken("any-token"));
+    }
 }

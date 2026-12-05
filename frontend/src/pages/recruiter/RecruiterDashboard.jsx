@@ -1,314 +1,375 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
-import { toast } from 'react-toastify';
-
-import { Briefcase, Users, FileText, TrendingUp } from 'lucide-react';
-
+import {
+  Briefcase,
+  Building2,
+  Calendar,
+  FileText,
+  PlusCircle,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import recruiterJobService from '../../services/recruiterJobService';
 import recruiterApplicationService from '../../services/recruiterApplicationService';
-
-import LoadingSkeleton from '../../components/jobs/LoadingSkeleton';
-import ErrorState from '../../components/jobs/ErrorState';
-import EmptyState from '../../components/jobs/EmptyState';
-
-const formatDate = (value) => {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-};
-
-const statusBadgeClass = (status) => {
-  const s = String(status ?? '').trim().toUpperCase();
-  if (s === 'PENDING') return 'bg-blue-900/40 text-blue-200 border-blue-800/60';
-  if (s === 'SHORTLISTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-  if (s === 'REJECTED') return 'bg-red-900/40 text-red-200 border-red-800/60';
-  if (s === 'SELECTED') return 'bg-emerald-900/40 text-emerald-200 border-emerald-800/60';
-  return 'bg-slate-800 text-slate-200 border-slate-700';
-};
+import companyService from '../../services/companyService';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import Skeleton from '../../components/ui/Skeleton';
+import StatCard from '../../components/ui/StatCard';
+import RecruiterPipelineCard from '../../components/recruiter/RecruiterPipelineCard';
+import RecruiterRecentJobsCard from '../../components/recruiter/RecruiterRecentJobsCard';
+import RecruiterRecentApplicationsCard from '../../components/recruiter/RecruiterRecentApplicationsCard';
+import {
+  CompanyOverviewCard,
+  RecruiterQuickActionsCard,
+} from '../../components/recruiter/CompanyOverviewCard';
+import {
+  extractSectionError,
+  formatDisplayDate,
+  getGreetingByHour,
+} from '../../utils/recruiterDashboardUtils';
 
 const RecruiterDashboard = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [jobsState, setJobsState] = useState({
+    loading: true,
+    error: '',
+    jobs: [],
+    totalJobs: 0,
+    activeJobs: 0,
+  });
 
-  const [jobs, setJobs] = useState([]);
-  const [applications, setApplications] = useState([]);
+  const [appsState, setAppsState] = useState({
+    loading: true,
+    error: '',
+    applications: [],
+    totalApplications: 0,
+    pipeline: { pending: 0, shortlisted: 0, selected: 0, rejected: 0 },
+  });
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const [companyState, setCompanyState] = useState({
+    loading: true,
+    error: '',
+    company: null,
+  });
 
+  const mountedRef = useRef(true);
+  const seqRef = useRef({ jobs: 0, apps: 0, company: 0 });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const fetchJobsSection = useCallback(async () => {
+    const seq = ++seqRef.current.jobs;
+    setJobsState((prev) => ({ ...prev, loading: true, error: '' }));
     try {
-      const [jobsPage, appsPage] = await Promise.all([
-        recruiterJobService.getRecruiterJobs({ page: 0, size: 100, sortBy: 'createdAt', direction: 'desc' }),
-        recruiterApplicationService.getRecruiterApplications({ page: 0, size: 100, sortBy: 'appliedAt', direction: 'desc' }),
+      const [recentPage, activePage] = await Promise.all([
+        recruiterJobService.getRecruiterJobs({
+          page: 0,
+          size: 5,
+          sortBy: 'createdAt',
+          direction: 'desc',
+        }),
+        recruiterJobService.getRecruiterJobs({
+          page: 0,
+          size: 1,
+          status: 'ACTIVE',
+        }),
       ]);
 
-      setJobs(jobsPage?.content ?? []);
-      setApplications(appsPage?.content ?? []);
-    } catch (e) {
-      const msg =
-        e?.response?.data?.message ||
-        e?.response?.data?.error ||
-        e?.message ||
-        'Failed to load recruiter dashboard';
-      setError(msg);
-      toast.error(msg);
-      setJobs([]);
-      setApplications([]);
-    } finally {
-      setLoading(false);
+      if (!mountedRef.current || seqRef.current.jobs !== seq) return;
+      const content = Array.isArray(recentPage?.content) ? recentPage.content : [];
+      const totalJobs =
+        typeof recentPage?.totalElements === 'number' ? recentPage.totalElements : content.length;
+      const activeJobs =
+        typeof activePage?.totalElements === 'number' ? activePage.totalElements : 0;
+
+      setJobsState({
+        loading: false,
+        error: '',
+        jobs: content,
+        totalJobs,
+        activeJobs,
+      });
+    } catch (err) {
+      if (!mountedRef.current || seqRef.current.jobs !== seq || err?.status === 401) return;
+      setJobsState({
+        loading: false,
+        error: extractSectionError(err, 'Failed to load recruiter jobs.'),
+        jobs: [],
+        totalJobs: 0,
+        activeJobs: 0,
+      });
+    }
+  }, []);
+
+  const fetchApplicationsSection = useCallback(async () => {
+    const seq = ++seqRef.current.apps;
+    setAppsState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const [recentPage, pendingPage, shortlistedPage, selectedPage, rejectedPage] =
+        await Promise.all([
+          recruiterApplicationService.getRecruiterApplications({
+            page: 0,
+            size: 5,
+            sortBy: 'appliedAt',
+            direction: 'desc',
+          }),
+          recruiterApplicationService.getRecruiterApplications({
+            page: 0,
+            size: 1,
+            status: 'PENDING',
+          }),
+          recruiterApplicationService.getRecruiterApplications({
+            page: 0,
+            size: 1,
+            status: 'SHORTLISTED',
+          }),
+          recruiterApplicationService.getRecruiterApplications({
+            page: 0,
+            size: 1,
+            status: 'SELECTED',
+          }),
+          recruiterApplicationService.getRecruiterApplications({
+            page: 0,
+            size: 1,
+            status: 'REJECTED',
+          }),
+        ]);
+
+      if (!mountedRef.current || seqRef.current.apps !== seq) return;
+      const content = Array.isArray(recentPage?.content) ? recentPage.content : [];
+      const totalApplications =
+        typeof recentPage?.totalElements === 'number'
+          ? recentPage.totalElements
+          : content.length;
+
+      setAppsState({
+        loading: false,
+        error: '',
+        applications: content,
+        totalApplications,
+        pipeline: {
+          pending: pendingPage?.totalElements ?? 0,
+          shortlisted: shortlistedPage?.totalElements ?? 0,
+          selected: selectedPage?.totalElements ?? 0,
+          rejected: rejectedPage?.totalElements ?? 0,
+        },
+      });
+    } catch (err) {
+      if (!mountedRef.current || seqRef.current.apps !== seq || err?.status === 401) return;
+      setAppsState({
+        loading: false,
+        error: extractSectionError(err, 'Failed to load recruiter applications.'),
+        applications: [],
+        totalApplications: 0,
+        pipeline: { pending: 0, shortlisted: 0, selected: 0, rejected: 0 },
+      });
+    }
+  }, []);
+
+  const fetchCompanySection = useCallback(async () => {
+    const seq = ++seqRef.current.company;
+    setCompanyState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const data = await companyService.getMyCompanies();
+      if (!mountedRef.current || seqRef.current.company !== seq) return;
+      const list = Array.isArray(data) ? data : [];
+      setCompanyState({
+        loading: false,
+        error: '',
+        company: list[0] ?? null,
+      });
+    } catch (err) {
+      if (!mountedRef.current || seqRef.current.company !== seq || err?.status === 401) return;
+      setCompanyState({
+        loading: false,
+        error: extractSectionError(err, 'Failed to load company profile.'),
+        company: null,
+      });
     }
   }, []);
 
   useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchData]);
+    Promise.allSettled([
+      fetchJobsSection(),
+      fetchApplicationsSection(),
+      fetchCompanySection(),
+    ]);
+  }, [fetchJobsSection, fetchApplicationsSection, fetchCompanySection]);
 
-  const counts = useMemo(() => {
-    const totalJobs = Array.isArray(jobs) ? jobs.length : 0;
-    const activeJobs = (Array.isArray(jobs) ? jobs : []).filter(
-      (j) => String(j?.status ?? 'ACTIVE').trim().toUpperCase() === 'ACTIVE'
-    ).length;
-    const totalApplications = Array.isArray(applications) ? applications.length : 0;
-    const shortlistedCandidates = (Array.isArray(applications) ? applications : []).filter(
-      (a) => String(a?.status ?? '').trim().toUpperCase() === 'SHORTLISTED'
-    ).length;
+  const greeting = useMemo(() => getGreetingByHour(), []);
+  const formattedToday = useMemo(() => formatDisplayDate(), []);
 
-    return { totalJobs, activeJobs, totalApplications, shortlistedCandidates };
-  }, [jobs, applications]);
+  const displayName = useMemo(() => {
+    const companyName = String(companyState.company?.name ?? '').trim();
+    if (companyName) return companyName;
+    const userName = String(user?.fullName ?? '').trim();
+    if (userName) return userName;
+    const prefix = String(user?.email ?? '').split('@')[0].trim();
+    return prefix || 'Recruiter';
+  }, [companyState.company, user]);
 
-  const hasJobs = Array.isArray(jobs) && jobs.length > 0;
-  const hasApplications = Array.isArray(applications) && applications.length > 0;
-
-  const latestJobs = useMemo(() => (Array.isArray(jobs) ? jobs.slice(0, 5) : []), [jobs]);
-  const latestApplications = useMemo(() => (Array.isArray(applications) ? applications.slice(0, 5) : []), [applications]);
-
-  const dashboardCards = [
-    { title: 'Total Jobs Posted', count: counts.totalJobs, icon: <Briefcase className="h-5 w-5 text-indigo-300" /> },
-    { title: 'Active Jobs', count: counts.activeJobs, icon: <FileText className="h-5 w-5 text-emerald-300" /> },
-    { title: 'Total Applications', count: counts.totalApplications, icon: <Users className="h-5 w-5 text-amber-300" /> },
-    { title: 'Shortlisted', count: counts.shortlistedCandidates, icon: <TrendingUp className="h-5 w-5 text-sky-300" /> },
+  const kpiCards = [
+    {
+      title: 'Total Jobs Posted',
+      value: jobsState.error ? '—' : jobsState.totalJobs,
+      hint: jobsState.error ? 'Unavailable' : 'All job listings created',
+      icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+      loading: jobsState.loading,
+    },
+    {
+      title: 'Active Jobs',
+      value: jobsState.error ? '—' : jobsState.activeJobs,
+      hint: jobsState.error ? 'Unavailable' : 'Currently accepting applicants',
+      icon: <FileText className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+      loading: jobsState.loading,
+    },
+    {
+      title: 'Total Applications',
+      value: appsState.error ? '—' : appsState.totalApplications,
+      hint: appsState.error ? 'Unavailable' : 'Submissions across your roles',
+      icon: <Users className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
+      loading: appsState.loading,
+    },
+    {
+      title: 'Shortlisted',
+      value: appsState.error ? '—' : appsState.pipeline.shortlisted,
+      hint: appsState.error ? 'Unavailable' : 'Candidates moved forward',
+      icon: <Sparkles className="h-5 w-5" aria-hidden="true" />,
+      iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+      loading: appsState.loading,
+    },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 p-4 sm:p-6">
-      <div className="max-w-6xl mx-auto">
-        <header className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold">Recruiter Dashboard</h1>
-          <p className="text-slate-300 mt-1">Manage jobs and review applications.</p>
-        </header>
+    <div className="space-y-6">
+      {/* Header */}
+      <header className="flex flex-col gap-4 rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#64748B]">
+            <span className="inline-flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{formattedToday}</span>
+            </span>
+            {!companyState.loading && !companyState.error ? (
+              <Badge variant={companyState.company ? 'success' : 'warning'}>
+                <Building2 className="h-3 w-3" aria-hidden="true" />
+                <span>
+                  {companyState.company
+                    ? companyState.company.name || 'Company Active'
+                    : 'Company Setup Needed'}
+                </span>
+              </Badge>
+            ) : null}
+          </div>
 
-        {loading ? (
-          <LoadingSkeleton count={8} />
-        ) : error ? (
-          <ErrorState
-            title="Error loading recruiter dashboard"
-            message={error}
-            loading={loading}
-            onRetry={fetchData}
-          />
-        ) : (
-          <>
-            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-              {dashboardCards.map((c) => (
-                <div
-                  key={c.title}
-                  className="bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-5 hover:shadow-md transition-shadow"
-                  aria-label={c.title}
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm text-slate-300">{c.title}</div>
-                      <div className="text-2xl font-bold text-slate-50">{c.count}</div>
-                    </div>
-                    <div className="shrink-0">{c.icon}</div>
-                  </div>
+          <h1 className="mt-2 break-words text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            {greeting}, {displayName}
+          </h1>
+          <p className="mt-1 text-sm text-[#64748B]">
+            Manage your campus job openings, review incoming applicants, and track hiring stages.
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => navigate('/recruiter/jobs/new')}
+            className="min-h-[42px] w-full sm:w-auto"
+          >
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
+            <span>Post New Job</span>
+          </Button>
+        </div>
+      </header>
+
+      {/* KPI Cards */}
+      <section
+        aria-label="Recruiter overview statistics"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        {kpiCards.map((card) =>
+          card.loading ? (
+            <div
+              key={card.title}
+              className="rounded-[12px] border border-[#E2E8F0] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-8 w-16" />
+                  <Skeleton className="h-3 w-36" />
                 </div>
-              ))}
-            </section>
-
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <h2 className="text-lg font-semibold text-slate-50">Recent Jobs</h2>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/recruiter/jobs')}
-                    className="text-sm text-indigo-200 hover:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 rounded-md px-2 py-1"
-                    aria-label="Manage Jobs"
-                  >
-                    Manage Jobs
-                  </button>
-                </div>
-
-                {hasJobs ? (
-                  <div className="space-y-3">
-                    {latestJobs.map((job) => {
-                      const id = job?.id;
-                      const title = job?.title ?? '—';
-                      const location = job?.location ?? '—';
-                      const employmentType = job?.employmentType ?? '—';
-                      const status = job?.status ?? 'ACTIVE';
-
-                      return (
-                        <article
-                          key={id ?? title}
-                          className="bg-slate-950/60 border border-slate-800 rounded-lg p-4 hover:shadow-md transition-shadow"
-                          aria-label={`Job: ${title}`}
-                        >
-                          <h3 className="font-semibold text-slate-50 truncate">{title}</h3>
-                          <div className="mt-1 text-sm text-slate-300">
-                            <div>Location: {location}</div>
-                            <div>Employment: {employmentType}</div>
-                            <div>Status: {status}</div>
-                          </div>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() => id && navigate(`/recruiter/jobs/${id}/edit`)}
-                              className="flex-1 rounded-lg px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                              aria-label="Edit job"
-                              disabled={!id}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => id && navigate(`/recruiter/jobs/${id}/applications`)}
-                              className="flex-1 rounded-lg px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-50 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-slate-400"
-                              aria-label="View applicants"
-                              disabled={!id}
-                            >
-                              Applicants
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <EmptyState
-                    title="No jobs yet"
-                    message="Post a job to start receiving applications."
-                    actionLabel="Post New Job"
-                    onAction={() => navigate('/recruiter/jobs/new')}
-                  />
-                )}
+                <Skeleton className="h-10 w-10 rounded-[10px]" />
               </div>
-
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-                <div className="flex items-center justify-between gap-3 mb-4">
-                  <h2 className="text-lg font-semibold text-slate-50">Recent Applications</h2>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/recruiter/applications')}
-                    className="text-sm text-indigo-200 hover:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 rounded-md px-2 py-1"
-                    aria-label="View Applications"
-                  >
-                    View All
-                  </button>
-                </div>
-
-                {hasApplications ? (
-                  <div className="space-y-3">
-                    {latestApplications.map((app) => {
-                      const studentName = app?.studentName ?? '—';
-                      const jobTitle = app?.jobTitle ?? '—';
-                      const appliedDate = app?.appliedAt ?? null;
-                      const status = String(app?.status ?? 'PENDING').trim().toUpperCase();
-
-                      return (
-                        <article
-                          key={app?.id ?? `${studentName}-${jobTitle}-${appliedDate}`}
-                          className="bg-slate-950/60 border border-slate-800 rounded-lg p-4"
-                          aria-label={`Application from ${studentName}`}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <h3 className="font-semibold text-slate-50 truncate">{studentName}</h3>
-                              <div className="mt-1 text-sm text-slate-300">{jobTitle}</div>
-                              <div className="mt-1 text-sm text-slate-300">
-                                Applied: {formatDate(appliedDate)}
-                              </div>
-                            </div>
-                            <span
-                              className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusBadgeClass(status)}`}
-                            >
-                              {status}
-                            </span>
-                          </div>
-                          <div className="mt-3">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                app?.studentId && navigate(`/recruiter/candidates/${app.studentId}`)
-                              }
-                              className="w-full rounded-lg px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-50 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-slate-400"
-                              aria-label="Review candidate"
-                              disabled={!app?.studentId}
-                            >
-                              Review
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <EmptyState
-                    title="No applications yet"
-                    message="Your posted jobs haven't received any applications."
-                  />
-                )}
-              </div>
-            </section>
-
-            <section className="mt-6">
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-                <h2 className="text-lg font-semibold text-slate-50">Quick Actions</h2>
-                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => navigate('/recruiter/jobs/new')}
-                    className="rounded-lg px-4 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400 text-left"
-                    aria-label="Post New Job"
-                  >
-                    Post New Job
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/recruiter/jobs')}
-                    className="rounded-lg px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-50 font-medium focus:outline-none focus:ring-2 focus:ring-slate-500 text-left"
-                    aria-label="Manage Jobs"
-                  >
-                    Manage Jobs
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/recruiter/applications')}
-                    className="rounded-lg px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-50 font-medium focus:outline-none focus:ring-2 focus:ring-slate-500 text-left"
-                    aria-label="View Applications"
-                  >
-                    View Applications
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/recruiter/profile')}
-                    className="rounded-lg px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-50 font-medium focus:outline-none focus:ring-2 focus:ring-slate-500 text-left"
-                    aria-label="Company Profile"
-                  >
-                    Company Profile
-                  </button>
-                </div>
-              </div>
-            </section>
-          </>
+            </div>
+          ) : (
+            <StatCard
+              key={card.title}
+              title={card.title}
+              value={card.value}
+              hint={card.hint}
+              icon={card.icon}
+              iconClass={card.iconClass}
+            />
+          )
         )}
+      </section>
+
+      {/* Main Content Grid */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="min-w-0 space-y-6 lg:col-span-8">
+          <RecruiterPipelineCard
+            pipeline={appsState.pipeline}
+            totalApplications={appsState.totalApplications}
+            loading={appsState.loading}
+            error={appsState.error}
+            onRetry={fetchApplicationsSection}
+            onViewApplications={() => navigate('/recruiter/applications')}
+          />
+
+          <RecruiterRecentJobsCard
+            jobs={jobsState.jobs}
+            loading={jobsState.loading}
+            error={jobsState.error}
+            onRetry={fetchJobsSection}
+            onEditJob={(jobId) => navigate(`/recruiter/jobs/${jobId}/edit`)}
+            onViewApplicants={(jobId) => navigate(`/recruiter/jobs/${jobId}/applications`)}
+            onPostJob={() => navigate('/recruiter/jobs/new')}
+          />
+
+          <RecruiterRecentApplicationsCard
+            applications={appsState.applications}
+            loading={appsState.loading}
+            error={appsState.error}
+            onRetry={fetchApplicationsSection}
+            onReviewCandidate={(studentId) => navigate(`/recruiter/candidates/${studentId}`)}
+          />
+        </div>
+
+        <aside className="min-w-0 space-y-6 lg:col-span-4">
+          <CompanyOverviewCard
+            company={companyState.company}
+            loading={companyState.loading}
+            error={companyState.error}
+            onRetry={fetchCompanySection}
+            onManageCompany={() => navigate('/recruiter/profile')}
+          />
+
+          <RecruiterQuickActionsCard />
+        </aside>
       </div>
     </div>
   );

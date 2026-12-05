@@ -1,15 +1,31 @@
 # ============================================================
-# Campus Job — Git Ignore Rules
+# CampusJobs — Git Ignore Rules
 # ============================================================
 
-# Environment variables (NEVER commit secrets)
+# Environment variables (NEVER commit actual secrets)
 .env
 .env.*
-!.env.example
-!.env.production.example
+**/.env
+**/.env.*
+backend/.env
 frontend/.env
 frontend/.env.*
+!.env.example
+!.env.production.example
 !frontend/.env.example
+!frontend/.env.production.example
+
+# Private keys, certificates & database dumps
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.crt
+*.cer
+*.sql
+*.dump
+*.bak
 
 # Node / Frontend Build
 node_modules/

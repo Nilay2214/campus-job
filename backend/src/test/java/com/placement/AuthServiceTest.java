@@ -46,6 +46,7 @@ class AuthServiceTest {
     void registerShouldRequireEmailVerificationAndNotIssueJwt() {
         RegisterRequest request = new RegisterRequest();
         request.setEmail("student@example.com");
+        request.setPhoneNumber("+919876543210");
         request.setPassword("password123");
         request.setRole("STUDENT");
 

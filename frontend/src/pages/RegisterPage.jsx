@@ -6,6 +6,7 @@ import {
   Building2,
   GraduationCap,
   Mail,
+  Phone,
   User as UserIcon,
 } from 'lucide-react';
 import api from '../api/api';
@@ -17,7 +18,9 @@ import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import {
   extractAuthErrorMessage,
+  normalizePhoneNumber,
   validateEmail,
+  validateMobilePhone,
   validatePasswordRules,
 } from '../utils/authValidation';
 
@@ -47,7 +50,9 @@ const STRENGTH_BAR_COLORS = [
 const RegisterPage = () => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [role, setRole] = useState('STUDENT');
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -78,26 +83,42 @@ const RegisterPage = () => {
     if (emailError) {
       nextErrors.email = emailError;
     }
+    const phoneError = validateMobilePhone(phoneNumber);
+    if (phoneError) {
+      nextErrors.phoneNumber = phoneError;
+    }
     if (!passwordStatus.minLengthOk) {
       nextErrors.password = 'Password must be at least 8 characters.';
     } else if (!passwordStatus.maxBytesOk) {
       nextErrors.password = 'Password must not exceed 72 UTF-8 bytes.';
+    }
+    if (!confirmPassword) {
+      nextErrors.confirmPassword = 'Please confirm your password.';
+    } else if (confirmPassword !== password) {
+      nextErrors.confirmPassword = 'Passwords do not match.';
     }
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       return;
     }
+    const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
     setLoading(true);
     try {
       const response = await api.post('/api/auth/register', {
         fullName: cleanName,
         email: cleanEmail,
+        phoneNumber: normalizedPhone,
         password,
         role,
       });
-      const { token, role: assignedRole, requiresEmailVerification } = response.data || {};
+      const {
+        token,
+        role: assignedRole,
+        requiresEmailVerification,
+        pendingPhoneNumber,
+      } = response.data || {};
       if (requiresEmailVerification || !token) {
         toast.success('Account created! Please check your email to verify your account.');
         navigate('/verify-email-pending', {
@@ -109,7 +130,13 @@ const RegisterPage = () => {
         });
         return;
       }
-      login(token, assignedRole, { fullName: cleanName, email: cleanEmail, role: assignedRole });
+      login(token, assignedRole, {
+        fullName: cleanName,
+        email: cleanEmail,
+        pendingPhoneNumber: pendingPhoneNumber || normalizedPhone,
+        phoneVerified: false,
+        role: assignedRole,
+      });
       toast.success('Account created successfully!');
       if (assignedRole === 'RECRUITER') {
         navigate('/recruiter/dashboard');
@@ -117,6 +144,16 @@ const RegisterPage = () => {
         navigate('/dashboard');
       }
     } catch (error) {
+      const serverFieldErrors = error?.details;
+      if (error?.status === 400 && serverFieldErrors && typeof serverFieldErrors === 'object' && !Array.isArray(serverFieldErrors)) {
+        const mapped = {};
+        if (serverFieldErrors.phoneNumber) mapped.phoneNumber = serverFieldErrors.phoneNumber;
+        if (serverFieldErrors.email) mapped.email = serverFieldErrors.email;
+        if (serverFieldErrors.password) mapped.password = serverFieldErrors.password;
+        if (Object.keys(mapped).length > 0) {
+          setFieldErrors((prev) => ({ ...prev, ...mapped }));
+        }
+      }
       setFormError(extractAuthErrorMessage(error, 'Registration failed. Please try again.'));
     } finally {
       setLoading(false);
@@ -173,6 +210,24 @@ const RegisterPage = () => {
           disabled={loading}
         />
 
+        <Input
+          id="register-phone"
+          label="Mobile Number"
+          type="tel"
+          required
+          autoComplete="tel"
+          value={phoneNumber}
+          onChange={(e) => {
+            setPhoneNumber(e.target.value);
+            clearFieldError('phoneNumber');
+          }}
+          placeholder="+91 9876543210"
+          leftIcon={<Phone className="h-4 w-4" />}
+          helperText="Required for account contact (India +91 default). Verified separately via OTP."
+          error={fieldErrors.phoneNumber}
+          disabled={loading}
+        />
+
         <div>
           <PasswordInput
             id="register-password"
@@ -221,6 +276,23 @@ const RegisterPage = () => {
             </div>
           </div>
         </div>
+
+        <PasswordInput
+          id="register-confirmPassword"
+          label="Confirm Password"
+          required
+          minLength={8}
+          maxLength={72}
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={(e) => {
+            setConfirmPassword(e.target.value);
+            clearFieldError('confirmPassword');
+          }}
+          placeholder="Re-enter your password"
+          error={fieldErrors.confirmPassword}
+          disabled={loading}
+        />
 
         {/* Role Selector (STUDENT & RECRUITER only) */}
         <div>

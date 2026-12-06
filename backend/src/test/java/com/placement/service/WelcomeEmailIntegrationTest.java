@@ -139,6 +139,7 @@ class WelcomeEmailIntegrationTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Aarav Sharma");
         register.setEmail(email);
+        register.setPhoneNumber("+919876541001");
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -193,6 +194,7 @@ class WelcomeEmailIntegrationTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Priya Nair");
         register.setEmail(email);
+        register.setPhoneNumber("+919876541002");
         register.setPassword("Password@123");
         register.setRole("RECRUITER");
 
@@ -278,6 +280,7 @@ class WelcomeEmailIntegrationTest {
         RegisterRequest invalid = new RegisterRequest();
         invalid.setFullName("Invalid User");
         invalid.setEmail(uniqueEmail("invalid"));
+        invalid.setPhoneNumber("+919876541003");
         invalid.setPassword("weak");
         invalid.setRole("STUDENT");
 
@@ -292,6 +295,7 @@ class WelcomeEmailIntegrationTest {
         RegisterRequest valid = new RegisterRequest();
         valid.setFullName("First User");
         valid.setEmail(email);
+        valid.setPhoneNumber("+919876541004");
         valid.setPassword("Password@123");
         valid.setRole("STUDENT");
 
@@ -318,6 +322,7 @@ class WelcomeEmailIntegrationTest {
         RegisterRequest request = new RegisterRequest();
         request.setFullName("Rollback Student");
         request.setEmail(email);
+        request.setPhoneNumber("+919876541005");
         request.setPassword("Password@123");
         request.setRole("STUDENT");
 
@@ -351,6 +356,7 @@ class WelcomeEmailIntegrationTest {
             RegisterRequest request = new RegisterRequest();
             request.setFullName("Resilient Student");
             request.setEmail(email);
+            request.setPhoneNumber("+919876541006");
             request.setPassword("Password@123");
             request.setRole("STUDENT");
 

@@ -105,6 +105,18 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   }, []);
 
+  const updateUser = useCallback((patch) => {
+    setUser((prev) => {
+      const next = { ...(prev || {}), ...(patch || {}) };
+      try {
+        localStorage.setItem('user', JSON.stringify(next));
+      } catch {
+        // storage unavailable
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     const handleUnauthorized = (event) => {
       logout();
@@ -112,6 +124,13 @@ export const AuthProvider = ({ children }) => {
       toast.info(message, { toastId: 'session-expired' });
       if (location.pathname !== '/login') {
         navigate('/login', { replace: true });
+      }
+    };
+
+    const handleOnboardingRequired = () => {
+      updateUser({ requiresPhoneOnboarding: true });
+      if (location.pathname !== '/onboarding/mobile') {
+        navigate('/onboarding/mobile', { replace: true });
       }
     };
 
@@ -137,13 +156,15 @@ export const AuthProvider = ({ children }) => {
     };
 
     window.addEventListener('auth:unauthorized', handleUnauthorized);
+    window.addEventListener('auth:onboarding-required', handleOnboardingRequired);
     window.addEventListener('storage', handleStorageChange);
 
     return () => {
       window.removeEventListener('auth:unauthorized', handleUnauthorized);
+      window.removeEventListener('auth:onboarding-required', handleOnboardingRequired);
       window.removeEventListener('storage', handleStorageChange);
     };
-  }, [logout, navigate, location.pathname]);
+  }, [logout, updateUser, navigate, location.pathname]);
 
   const value = useMemo(
     () => ({
@@ -153,8 +174,9 @@ export const AuthProvider = ({ children }) => {
       isAuthenticated: Boolean(token),
       login,
       logout,
+      updateUser,
     }),
-    [token, role, user, login, logout]
+    [token, role, user, login, logout, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

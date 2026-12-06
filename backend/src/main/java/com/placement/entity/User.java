@@ -34,8 +34,18 @@ public class User {
     @Column(unique = true)
     private String phoneNumber;
 
+    @Column(name = "pending_phone_number")
+    private String pendingPhoneNumber;
+
     @Builder.Default
     private boolean phoneVerified = false;
+
+    /**
+     * Nullable tri-state for backward compatibility with existing TiDB accounts:
+     * NULL/TRUE = onboarding complete, FALSE = first-time Google onboarding still requires a mobile number.
+     */
+    @Column(name = "onboarding_completed")
+    private Boolean onboardingCompleted;
 
     @Column(nullable = false)
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
@@ -83,6 +93,10 @@ public class User {
 
     public boolean isEmailEffectivelyVerified() {
         return !Boolean.FALSE.equals(this.emailVerified);
+    }
+
+    public boolean isPhoneOnboardingRequired() {
+        return Boolean.FALSE.equals(this.onboardingCompleted);
     }
 
     @Override

@@ -21,7 +21,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -255,5 +257,32 @@ public class AuthController {
         authRateLimitService.checkResendVerificationLimit(clientIpResolver.resolve(httpRequest), request.getEmail());
         String message = authService.resendVerification(request.getEmail());
         return ResponseEntity.ok(java.util.Map.of("message", message));
+    }
+
+    @PostMapping("/onboarding/mobile")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Submit mandatory mobile number to complete onboarding",
+            description = "Saves a normalized unverified pending mobile number on an authenticated newly onboarded account."
+    )
+    public ResponseEntity<AuthResponse> completeMobileOnboarding(
+            @Valid @RequestBody com.placement.dto.MobileOtpRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(authService.completePhoneOnboarding(
+                authentication != null ? authentication.getName() : null,
+                request.getPhoneNumber()
+        ));
+    }
+
+    @GetMapping("/account/phone-status")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Get current authenticated account mobile status",
+            description = "Returns verified phone, pending phone, onboarding requirement, and SMS capability for the signed-in user."
+    )
+    public ResponseEntity<java.util.Map<String, Object>> getAccountPhoneStatus(Authentication authentication) {
+        return ResponseEntity.ok(authService.getAccountPhoneStatus(
+                authentication != null ? authentication.getName() : null
+        ));
     }
 }

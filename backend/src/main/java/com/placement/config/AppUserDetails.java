@@ -15,6 +15,7 @@ import java.util.List;
 public class AppUserDetails extends org.springframework.security.core.userdetails.User {
 
     private final int tokenVersion;
+    private final boolean phoneOnboardingRequired;
 
     public AppUserDetails(
             String username,
@@ -22,12 +23,27 @@ public class AppUserDetails extends org.springframework.security.core.userdetail
             boolean enabled,
             int tokenVersion,
             Collection<? extends GrantedAuthority> authorities) {
+        this(username, password, enabled, tokenVersion, false, authorities);
+    }
+
+    public AppUserDetails(
+            String username,
+            String password,
+            boolean enabled,
+            int tokenVersion,
+            boolean phoneOnboardingRequired,
+            Collection<? extends GrantedAuthority> authorities) {
         super(username, password, enabled, true, true, true, authorities);
         this.tokenVersion = Math.max(0, tokenVersion);
+        this.phoneOnboardingRequired = phoneOnboardingRequired;
     }
 
     public int getTokenVersion() {
         return tokenVersion;
+    }
+
+    public boolean isPhoneOnboardingRequired() {
+        return phoneOnboardingRequired;
     }
 
     public static AppUserDetails from(User user) {
@@ -40,6 +56,7 @@ public class AppUserDetails extends org.springframework.security.core.userdetail
                 safePassword,
                 user.isEnabled(),
                 version,
+                user.isPhoneOnboardingRequired(),
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
         );
     }

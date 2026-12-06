@@ -136,10 +136,29 @@ const LoginPage = () => {
       const idToken = await userCredential.user.getIdToken();
 
       const response = await api.post('/api/auth/firebase', { idToken });
-      const { token, role } = response.data;
+      const {
+        token,
+        role,
+        requiresPhoneOnboarding,
+        phoneVerified,
+        phoneNumber: verifiedPhone,
+        pendingPhoneNumber,
+      } = response.data || {};
       const userEmail = userCredential.user.email || email;
 
-      login(token, role, { email: userEmail, role });
+      login(token, role, {
+        email: userEmail,
+        role,
+        requiresPhoneOnboarding: Boolean(requiresPhoneOnboarding),
+        phoneVerified: Boolean(phoneVerified),
+        phoneNumber: verifiedPhone ?? null,
+        pendingPhoneNumber: pendingPhoneNumber ?? null,
+      });
+      if (requiresPhoneOnboarding) {
+        toast.info('Please add your mobile number to finish setting up your account.');
+        navigate('/onboarding/mobile', { replace: true });
+        return;
+      }
       toast.success('Welcome back!');
       handleRoleRedirect(role);
     } catch (error) {
@@ -183,7 +202,14 @@ const LoginPage = () => {
     try {
       const cleanEmail = email.trim();
       const response = await api.post('/api/auth/login', { email: cleanEmail, password });
-      const { token, role } = response.data || {};
+      const {
+        token,
+        role,
+        requiresPhoneOnboarding,
+        phoneVerified,
+        phoneNumber: verifiedPhone,
+        pendingPhoneNumber,
+      } = response.data || {};
       if (!token) {
         setEmailVerificationRequired(true);
         setFormAlert({
@@ -192,7 +218,18 @@ const LoginPage = () => {
         });
         return;
       }
-      login(token, role, { email: cleanEmail, role });
+      login(token, role, {
+        email: cleanEmail,
+        role,
+        requiresPhoneOnboarding: Boolean(requiresPhoneOnboarding),
+        phoneVerified: Boolean(phoneVerified),
+        phoneNumber: verifiedPhone ?? null,
+        pendingPhoneNumber: pendingPhoneNumber ?? null,
+      });
+      if (requiresPhoneOnboarding) {
+        navigate('/onboarding/mobile', { replace: true });
+        return;
+      }
       toast.success('Welcome back!');
       handleRoleRedirect(role);
     } catch (error) {
@@ -266,7 +303,12 @@ const LoginPage = () => {
     try {
       const data = await authService.verifyMobileOtp(normalizedPhone, cleanOtp);
       const { token, role } = data;
-      login(token, role, { phoneNumber: normalizedPhone, role });
+      login(token, role, {
+        phoneNumber: normalizedPhone,
+        phoneVerified: true,
+        requiresPhoneOnboarding: false,
+        role,
+      });
       toast.success('Mobile verification successful!');
       handleRoleRedirect(role);
     } catch (error) {

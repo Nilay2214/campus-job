@@ -1,6 +1,7 @@
 package com.placement.dto;
 
 import com.placement.validation.ValidPassword;
+import com.placement.validation.ValidPhoneNumber;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
@@ -15,6 +16,10 @@ public class RegisterRequest {
     @NotBlank
     @Email
     private String email;
+
+    @NotBlank(message = "Mobile number is required")
+    @ValidPhoneNumber
+    private String phoneNumber;
 
     @NotBlank(message = "Password is required")
     @ValidPassword

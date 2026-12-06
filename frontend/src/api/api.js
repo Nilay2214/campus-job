@@ -109,6 +109,20 @@ api.interceptors.response.use(
       }
     }
 
+    if (
+      status === 403 &&
+      error?.response?.data?.code === 'PHONE_ONBOARDING_REQUIRED' &&
+      !requestUrl.includes('/api/auth/')
+    ) {
+      try {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('auth:onboarding-required'));
+        }
+      } catch {
+        // Ignore browser event errors
+      }
+    }
+
     const retryAfterRaw =
       error?.response?.data?.retryAfterSeconds ??
       error?.response?.headers?.['retry-after'] ??

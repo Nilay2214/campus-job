@@ -85,6 +85,26 @@ export const verifyMobileOtp = async (phoneNumber, otp) => {
   return res.data;
 };
 
+/**
+ * Submit mandatory mobile number for an authenticated user completing Google onboarding.
+ *
+ * POST /api/auth/onboarding/mobile
+ */
+export const completePhoneOnboarding = async (phoneNumber) => {
+  const res = await api.post("/api/auth/onboarding/mobile", { phoneNumber });
+  return res.data;
+};
+
+/**
+ * Fetch current authenticated user's mobile verification and onboarding status.
+ *
+ * GET /api/auth/account/phone-status
+ */
+export const getAccountPhoneStatus = async () => {
+  const res = await api.get("/api/auth/account/phone-status");
+  return res.data;
+};
+
 const authService = {
   requestPasswordReset,
   resetPassword,
@@ -92,6 +112,8 @@ const authService = {
   resendVerificationEmail,
   requestMobileOtp,
   verifyMobileOtp,
+  completePhoneOnboarding,
+  getAccountPhoneStatus,
 };
 
 export default authService;

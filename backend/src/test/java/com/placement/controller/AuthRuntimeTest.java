@@ -110,6 +110,7 @@ class AuthRuntimeTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName(fullName);
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword(password);
         register.setRole(role);
 
@@ -142,6 +143,7 @@ class AuthRuntimeTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Student User");
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -191,6 +193,7 @@ class AuthRuntimeTest {
 RegisterRequest register = new RegisterRequest();
         register.setFullName("Trying Admin");
         register.setEmail(uniqueEmail("tryingadmin"));
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("ADMIN");
 
@@ -219,6 +222,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Existing User");
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -279,6 +283,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Existing Recruiter");
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("RECRUITER");
 
@@ -370,6 +375,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Existing Student");
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -427,6 +433,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Existing Recruiter");
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("RECRUITER");
 
@@ -693,6 +700,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Cased User");
         register.setEmail(baseEmail); // registered lowercase
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -738,6 +746,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Registered User");
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("CorrectPassword@123");
         register.setRole("STUDENT");
 
@@ -892,6 +901,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Legacy JWT User");
         register.setEmail(email);
+        register.setPhoneNumber(nextTestIndianPhone());
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -1154,13 +1164,13 @@ RegisterRequest register = new RegisterRequest();
         // Blank password rejected on register
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fullName\":\"User\",\"email\":\"" + email + "\",\"password\":\"        \",\"role\":\"STUDENT\"}"))
+                        .content("{\"fullName\":\"User\",\"email\":\"" + email + "\",\"phoneNumber\":\"" + nextTestIndianPhone() + "\",\"password\":\"        \",\"role\":\"STUDENT\"}"))
                 .andExpect(status().isBadRequest());
 
         // Short (< 8 chars) password rejected on register
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fullName\":\"User\",\"email\":\"" + email + "\",\"password\":\"Pass@12\",\"role\":\"STUDENT\"}"))
+                        .content("{\"fullName\":\"User\",\"email\":\"" + email + "\",\"phoneNumber\":\"" + nextTestIndianPhone() + "\",\"password\":\"Pass@12\",\"role\":\"STUDENT\"}"))
                 .andExpect(status().isBadRequest());
 
         // Over 72 UTF-8 bytes (multi-byte emoji) rejected on register
@@ -1168,6 +1178,7 @@ RegisterRequest register = new RegisterRequest();
         RegisterRequest regOver = new RegisterRequest();
         regOver.setFullName("User");
         regOver.setEmail(email);
+        regOver.setPhoneNumber(nextTestIndianPhone());
         regOver.setPassword(multiByteOver72);
         regOver.setRole("STUDENT");
         mockMvc.perform(post("/api/auth/register")

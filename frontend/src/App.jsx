@@ -14,6 +14,7 @@ import EmailVerificationPendingPage from './pages/EmailVerificationPendingPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
+import OnboardingMobilePage from './pages/OnboardingMobilePage';
 import NotFound from './pages/NotFound';
 
 // Route-based code splitting (React.lazy). Each group is a separate chunk.
@@ -61,29 +62,41 @@ const RouteFallback = () => (
 const withSuspense = (element) => <Suspense fallback={<RouteFallback />}>{element}</Suspense>;
 
 const App = () => {
-  const { isAuthenticated, role } = useAuth();
+  const { isAuthenticated, role, user } = useAuth();
+  const needsOnboarding = Boolean(isAuthenticated && user?.requiresPhoneOnboarding);
+  const defaultRoleHome =
+    role === 'RECRUITER' ? '/recruiter/dashboard' : role === 'ADMIN' ? '/admin/dashboard' : '/dashboard';
 
   // Route guard helpers (children wrapped in shared Layout + Suspense)
-  const RequireAuth = ({ children }) =>
-    isAuthenticated ? withSuspense(<Layout>{children}</Layout>) : <Navigate to="/login" replace />;
+  const RequireAuth = ({ children }) => {
+    if (!isAuthenticated) {
+      return <Navigate to="/login" replace />;
+    }
+    if (needsOnboarding) {
+      return <Navigate to="/onboarding/mobile" replace />;
+    }
+    return withSuspense(<Layout>{children}</Layout>);
+  };
 
   const RequireRole = ({ role: requiredRole, children }) => {
     if (!isAuthenticated) {
       return <Navigate to="/login" replace />;
     }
+    if (needsOnboarding) {
+      return <Navigate to="/onboarding/mobile" replace />;
+    }
     if (role !== requiredRole) {
-      if (role === 'RECRUITER') return <Navigate to="/recruiter/dashboard" replace />;
-      if (role === 'ADMIN') return <Navigate to="/admin/dashboard" replace />;
-      return <Navigate to="/dashboard" replace />;
+      return <Navigate to={defaultRoleHome} replace />;
     }
     return withSuspense(<Layout>{children}</Layout>);
   };
 
   const PublicOnlyRoute = ({ children }) => {
     if (isAuthenticated) {
-      if (role === 'RECRUITER') return <Navigate to="/recruiter/dashboard" replace />;
-      if (role === 'ADMIN') return <Navigate to="/admin/dashboard" replace />;
-      return <Navigate to="/dashboard" replace />;
+      if (needsOnboarding) {
+        return <Navigate to="/onboarding/mobile" replace />;
+      }
+      return <Navigate to={defaultRoleHome} replace />;
     }
     return children;
   };
@@ -104,13 +117,29 @@ const App = () => {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route
+          path="/onboarding/mobile"
+          element={
+            isAuthenticated ? (
+              needsOnboarding ? (
+                <OnboardingMobilePage />
+              ) : (
+                <Navigate to={defaultRoleHome} replace />
+              )
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
 
         {/* Any authenticated user (role-aware dashboard) */}
         <Route
           path="/dashboard"
           element={
             isAuthenticated ? (
-              role === 'STUDENT' ? (
+              needsOnboarding ? (
+                <Navigate to="/onboarding/mobile" replace />
+              ) : role === 'STUDENT' ? (
                 withSuspense(
                   <Layout>
                     <StudentDashboard />

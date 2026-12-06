@@ -152,6 +152,7 @@ class EmailVerificationIntegrationTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Aarav Student");
         register.setEmail(email);
+        register.setPhoneNumber("+919876540001");
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -247,6 +248,7 @@ class EmailVerificationIntegrationTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Priya Recruiter");
         register.setEmail(email);
+        register.setPhoneNumber("+919876540002");
         register.setPassword("Password@123");
         register.setRole("RECRUITER");
 
@@ -365,6 +367,7 @@ class EmailVerificationIntegrationTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Concurrent User");
         register.setEmail(email);
+        register.setPhoneNumber("+919876540003");
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -417,6 +420,7 @@ class EmailVerificationIntegrationTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Resend User");
         register.setEmail(pendingEmail);
+        register.setPhoneNumber("+919876540004");
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -569,6 +573,7 @@ class EmailVerificationIntegrationTest {
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Outage Resilient");
         register.setEmail(email);
+        register.setPhoneNumber("+919876540005");
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
@@ -587,6 +592,7 @@ class EmailVerificationIntegrationTest {
         RegisterRequest rbReq = new RegisterRequest();
         rbReq.setFullName("Rollback");
         rbReq.setEmail(rolledBackEmail);
+        rbReq.setPhoneNumber("+919876540006");
         rbReq.setPassword("Password@123");
         rbReq.setRole("STUDENT");
 

@@ -302,6 +302,13 @@ public class AuthService {
             throw new IllegalArgumentException("Email already exists");
         }
 
+        // Mandatory mobile number validation & normalization (stored ONLY as unverified pending contact).
+        String normalizedPhone = normalizePhoneNumber(request.getPhoneNumber());
+        validateAllowedCountryCode(normalizedPhone);
+        if (userRepository.existsByPhoneNumber(normalizedPhone)) {
+            throw new IllegalStateException("This mobile number is already registered with another account.");
+        }
+
         // Prevent privilege escalation: a user must never self-assign the ADMIN role.
         String requestedRole = request.getRole() == null ? "STUDENT" : request.getRole().trim().toUpperCase();
         if (requestedRole.isBlank() || requestedRole.equals("ADMIN")) {
@@ -311,6 +318,10 @@ public class AuthService {
         User user = User.builder()
                 .fullName(request.getFullName() != null ? request.getFullName().trim() : "")
                 .email(email)
+                .phoneNumber(null)
+                .pendingPhoneNumber(normalizedPhone)
+                .phoneVerified(false)
+                .onboardingCompleted(Boolean.TRUE)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(User.Role.valueOf(requestedRole))
                 .enabled(true)
@@ -325,6 +336,9 @@ public class AuthService {
                 .token(null)
                 .role(targetUser.getRole().name())
                 .requiresEmailVerification(true)
+                .requiresPhoneOnboarding(false)
+                .phoneVerified(false)
+                .pendingPhoneNumber(normalizedPhone)
                 .message("Registration successful. Please verify your email address before signing in.")
                 .build();
     }
@@ -363,6 +377,10 @@ public class AuthService {
                     .token(token)
                     .role(user.getRole().name())
                     .requiresEmailVerification(false)
+                    .requiresPhoneOnboarding(user.isPhoneOnboardingRequired())
+                    .phoneVerified(user.isPhoneVerified())
+                    .phoneNumber(user.getPhoneNumber())
+                    .pendingPhoneNumber(user.getPendingPhoneNumber())
                     .message("Login successful")
                     .build();
         } catch (AuthenticationException ex) {
@@ -406,7 +424,8 @@ public class AuthService {
                 userRepository.save(user);
             }
         } else {
-            // New verified Google user: default to STUDENT, never ADMIN
+            // New verified Google user: default to STUDENT, never ADMIN.
+            // Requires mandatory mobile number onboarding before portal access.
             user = User.builder()
                     .email(normalizedEmail)
                     .fullName((fullName != null && !fullName.isBlank()) ? fullName.trim() : "Google User")
@@ -414,6 +433,10 @@ public class AuthService {
                     .role(User.Role.STUDENT)
                     .enabled(true)
                     .emailVerified(true)
+                    .phoneNumber(null)
+                    .pendingPhoneNumber(null)
+                    .phoneVerified(false)
+                    .onboardingCompleted(Boolean.FALSE)
                     .build();
             User persisted = userRepository.save(user);
             user = persisted != null ? persisted : user;
@@ -427,8 +450,80 @@ public class AuthService {
                 .token(token)
                 .role(user.getRole().name())
                 .requiresEmailVerification(false)
+                .requiresPhoneOnboarding(user.isPhoneOnboardingRequired())
+                .phoneVerified(user.isPhoneVerified())
+                .phoneNumber(user.getPhoneNumber())
+                .pendingPhoneNumber(user.getPendingPhoneNumber())
                 .message("Google authentication successful")
                 .build();
+    }
+
+    /**
+     * Completes mandatory mobile number collection for a newly onboarded authenticated user
+     * (e.g. first-time Google sign-in). Stores the number as unverified {@code pendingPhoneNumber}
+     * without marking {@code phoneVerified=true} or enabling unverified OTP login.
+     */
+    public AuthResponse completePhoneOnboarding(String authenticatedEmail, String rawPhoneNumber) {
+        User user = resolveEnabledUserByEmail(authenticatedEmail);
+        String normalized = normalizePhoneNumber(rawPhoneNumber);
+        validateAllowedCountryCode(normalized);
+
+        userRepository.findByPhoneNumber(normalized).ifPresent(existingOwner -> {
+            if (!existingOwner.getId().equals(user.getId())) {
+                throw new IllegalStateException("This mobile number is already registered with another account.");
+            }
+        });
+
+        boolean alreadyVerifiedSame = user.isPhoneVerified() && normalized.equals(user.getPhoneNumber());
+        if (!alreadyVerifiedSame) {
+            user.setPendingPhoneNumber(normalized);
+        }
+        user.setOnboardingCompleted(Boolean.TRUE);
+        userRepository.save(user);
+
+        return AuthResponse.builder()
+                .token(null)
+                .role(user.getRole().name())
+                .requiresEmailVerification(false)
+                .requiresPhoneOnboarding(false)
+                .phoneVerified(user.isPhoneVerified())
+                .phoneNumber(user.getPhoneNumber())
+                .pendingPhoneNumber(user.getPendingPhoneNumber())
+                .message("Mobile number saved to your account.")
+                .build();
+    }
+
+    /**
+     * Returns authenticated user's mobile onboarding and verification status without exposing sensitive fields.
+     */
+    public java.util.Map<String, Object> getAccountPhoneStatus(String authenticatedEmail) {
+        User user = resolveEnabledUserByEmail(authenticatedEmail);
+        boolean smsAvailable = otpHashSecret != null && !otpHashSecret.isBlank()
+                && dailySmsLimit > 0
+                && smsService != null && smsService.isDispatchAvailable();
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("email", user.getEmail());
+        payload.put("role", user.getRole().name());
+        payload.put("phoneNumber", user.getPhoneNumber());
+        payload.put("pendingPhoneNumber", user.getPendingPhoneNumber());
+        payload.put("phoneVerified", user.isPhoneVerified());
+        payload.put("requiresPhoneOnboarding", user.isPhoneOnboardingRequired());
+        payload.put("smsAvailable", smsAvailable);
+        return payload;
+    }
+
+    private User resolveEnabledUserByEmail(String emailAddress) {
+        String cleanEmail = emailAddress == null ? "" : emailAddress.trim().toLowerCase();
+        if (cleanEmail.isBlank()) {
+            throw new BadCredentialsException("Authentication required");
+        }
+        User user = userRepository.findByEmail(cleanEmail)
+                .or(() -> userRepository.findByEmailIgnoreCase(cleanEmail))
+                .orElseThrow(() -> new BadCredentialsException("User not found"));
+        if (!user.isEnabled()) {
+            throw new DisabledException("Account is disabled. Please contact administrator.");
+        }
+        return user;
     }
 
     /**

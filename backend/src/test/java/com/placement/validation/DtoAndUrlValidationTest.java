@@ -4,6 +4,7 @@ import com.placement.dto.CompanyRequest;
 import com.placement.dto.JobRequest;
 import com.placement.dto.MobileOtpRequest;
 import com.placement.dto.MobileOtpVerifyRequest;
+import com.placement.dto.RegisterRequest;
 import com.placement.dto.StudentProfileRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -137,5 +138,22 @@ class DtoAndUrlValidationTest {
 
         assertFalse(validator.validate(new MobileOtpVerifyRequest("+91 9876543210", "12345")).isEmpty());
         assertFalse(validator.validate(new MobileOtpVerifyRequest("+91 9876543210", "abcdef")).isEmpty());
+    }
+
+    @Test
+    void registerRequest_requiresValidPhoneNumber() {
+        RegisterRequest req = new RegisterRequest();
+        req.setFullName("Test Student");
+        req.setEmail("student@example.com");
+        req.setPassword("StrongPass@123");
+        req.setRole("STUDENT");
+
+        assertFalse(validator.validate(req).isEmpty(), "Blank/null phoneNumber must fail validation");
+
+        req.setPhoneNumber("4155552671");
+        assertFalse(validator.validate(req).isEmpty(), "Non-Indian 10-digit number without + must fail");
+
+        req.setPhoneNumber("(+91) 98765-43210");
+        assertTrue(validator.validate(req).isEmpty(), "Formatted Indian mobile number must pass");
     }
 }

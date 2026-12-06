@@ -144,6 +144,7 @@ class AuthServiceTest {
         RegisterRequest request = new RegisterRequest();
         request.setFullName("John Doe");
         request.setEmail("user@example.com");
+        request.setPhoneNumber("+919876543210");
         request.setPassword("rawPassword");
         request.setRole(User.Role.STUDENT.name());
 
@@ -898,6 +899,7 @@ class AuthServiceTest {
         RegisterRequest studentReq = new RegisterRequest();
         studentReq.setFullName("Aarav Student");
         studentReq.setEmail("AARAV@Example.com");
+        studentReq.setPhoneNumber("+91 9876543210");
         studentReq.setPassword("StrongPass@123");
         studentReq.setRole("STUDENT");
 
@@ -929,6 +931,7 @@ class AuthServiceTest {
         RegisterRequest recruiterReq = new RegisterRequest();
         recruiterReq.setFullName("Priya Recruiter");
         recruiterReq.setEmail("priya@company.com");
+        recruiterReq.setPhoneNumber("+91 9876543211");
         recruiterReq.setPassword("StrongPass@123");
         recruiterReq.setRole("RECRUITER");
         when(userRepository.existsByEmail("priya@company.com")).thenReturn(false);
@@ -944,6 +947,7 @@ class AuthServiceTest {
         when(userRepository.existsByEmail("dup@example.com")).thenReturn(true);
         RegisterRequest dupReq = new RegisterRequest();
         dupReq.setEmail("dup@example.com");
+        dupReq.setPhoneNumber("+91 9876543212");
         dupReq.setPassword("StrongPass@123");
         dupReq.setRole("STUDENT");
         assertThrows(IllegalArgumentException.class, () -> authService.register(dupReq));

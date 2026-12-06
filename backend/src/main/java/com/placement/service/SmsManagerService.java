@@ -48,6 +48,11 @@ public class SmsManagerService implements SmsService {
         return twilioSmsService.isConfigured() ? twilioSmsService.getProviderName() : mockSmsService.getProviderName();
     }
 
+    @Override
+    public boolean isDispatchAvailable() {
+        return twilioSmsService.isConfigured() || !isProdProfile();
+    }
+
     private boolean isProdProfile() {
         if (environment == null || environment.getActiveProfiles() == null) {
             return false;

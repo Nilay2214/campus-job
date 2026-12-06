@@ -158,7 +158,8 @@ campus-job/
 │   ├── .env.production.example
 │   ├── vercel.json          # Vercel build, security headers, CSP & SPA rewrites
 │   └── vite.config.js
-├── docs/                    # API docs, ER diagram, Docker & deployment guides
+├── docs/                    # API docs, ER diagram, Docker, deployment guides & final-year submission suite
+│   └── final-submission/    # 27-section report, Mermaid diagrams, SMS DLT guide & viva prep
 ├── .env.example             # Root Docker/backend env template (dev placeholders only)
 ├── .env.production.example  # Full production env template
 ├── docker-compose.yml       # Local Docker stack
@@ -179,8 +180,12 @@ Core relational schema (MySQL 8.0 in runtime, H2 in Maven tests):
 | `Company` | `companies` | Employer profile owned by a recruiter |
 | `Job` | `jobs` | Job openings scoped to a company/recruiter (`ACTIVE`, `CLOSED`, `DRAFT`) |
 | `Application` | `applications` | Student-job submissions (`PENDING`, `SHORTLISTED`, `SELECTED`, `REJECTED`) |
-| `PasswordResetToken` | `password_reset_tokens` | Single-use hashed reset tokens with TTL |
-| `MobileOtpToken` | `mobile_otp_tokens` | OTP verification state with attempt limits |
+| `PasswordResetToken` | `password_reset_tokens` | Single-use SHA-256 hashed reset tokens with TTL |
+| `EmailVerificationToken` | `email_verification_tokens` | Single-use SHA-256 hashed email verification tokens with 24h TTL |
+| `MobileOtpToken` | `mobile_otp_tokens` | Purpose-scoped (`LOGIN` / `LINK_PHONE`) HMAC-SHA256 OTP state, `user_id`, attempt & resend limits |
+| `PhoneOtpLock` | `phone_otp_locks` | Per-phone DB pessimistic-lock anchor (`SELECT ... FOR UPDATE`) for cross-instance serialization |
+| `SmsDailyUsage` | `sms_daily_usage` | Atomic UTC-day global SMS quota ledger (`usage_date`, `sent_count`) |
+| `SmsOutboxMessage` | `sms_outbox_messages` | AES-256-GCM encrypted SMS outbox tracking `PENDING` / `DISPATCHING` / `SENT` / `AMBIGUOUS` / `FAILED` |
 
 - In local development (`dev`), `DataSeeder` (`@Profile("dev")`) seeds demo dev accounts (`admin@placement.com` / `recruiter@placement.com`) and `Acme Corp` only when companies are empty. It never runs in `default` or `prod`.
 - Production enforces SSL MySQL (`useSSL=true&requireSSL=true`). After initial schema creation, migrate `DDL_AUTO` from `update` to `validate` with versioned SQL migrations (`Flyway`/`Liquibase`).
@@ -247,17 +252,18 @@ For production containers, configure `.env.production` and run `docker compose -
 
 ## Testing & Verification
 
-### Backend Tests (`240` Tests Passing)
+### Backend Tests (`332` Tests Passing)
 ```bash
-mvn -f backend/pom.xml test
+mvn clean test -f backend/pom.xml
 ```
-Verified **240 tests, 0 failures, 0 errors, 0 skipped** across service, controller, DTO validation, JWT/security config, rate limiting, and production config suites.
+Verified **332 tests, 0 failures, 0 errors, 0 skipped** across unit, controller (`MockMvc`), DTO validation, JWT/security config, mandatory phone onboarding, authenticated phone linking, persistent daily SMS quota, DB phone locking, encrypted transactional outbox, TiDB concurrency integration, Brevo SMTP async email flows, and production config suites.
 
-### Frontend Production Build
+### Frontend Unit Tests & Production Build
 ```bash
-cd frontend
-npm run build
+node --test frontend/src/utils/authValidation.test.mjs
+npm --prefix frontend run build
 ```
+Verified **3/3 utility tests passing** (`authValidation.test.mjs`) and clean Vite production bundle generation (`vite build`).
 
 ---
 
@@ -274,15 +280,20 @@ npm run build
 
 ---
 
-## Screenshots
+## Final-Year Submission Documentation
 
-| Student Portal | Recruiter Portal |
-|---|---|
-| *Add Student Portal screenshots here* | *Add Recruiter Portal screenshots here* |
+Complete academic and engineering documentation is available under [`docs/final-submission/`](docs/final-submission/):
+- [27-Section Final-Year Engineering Project Report](docs/final-submission/FINAL_PROJECT_REPORT.md)
+- [System Architecture, ER, DFD & Sequence Diagrams](docs/final-submission/SYSTEM_DIAGRAMS.md)
+- [Indian `+91` SMS Provider & TRAI DLT Activation Guide](docs/final-submission/INDIAN_SMS_DLT_AND_ACTIVATION_GUIDE.md)
+- [Live Demo Checklist (10–15 Min) & 34 Viva Q&As](docs/final-submission/DEMO_AND_VIVA_GUIDE.md)
 
-| Admin Dashboard | Placement Analytics |
-|---|---|
-| *Add Admin Dashboard screenshots here* | *Add Placement Analytics screenshots here* |
+---
+
+## Live Cloud Deployment
+
+- **Frontend (Vercel):** https://campus-job-amber.vercel.app
+- **Backend API & Actuator Health (Render):** https://campus-job-veqq.onrender.com/actuator/health
 
 ---
 

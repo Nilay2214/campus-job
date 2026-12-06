@@ -1,33 +1,85 @@
-Users
-- id PK
-- email
-- password
-- role
-- enabled
+CampusJobs — Relational Database Entity Relationship Diagram (11 JPA Entities)
+Target Dialect: MySQL 8.0 / TiDB Cloud (UTC + TLS), H2 MySQL Mode in Maven Tests
 
-Students
-- id PK
-- user_id FK
-- full_name
-- phone
-- department
-- branch
++-----------------------------------------------------------------------+
+|                                 users                                 |
++-----------------------------------------------------------------------+
+| PK  id                   BIGINT AUTO_INCREMENT                        |
+| UQ  email                VARCHAR (NOT NULL)                           |
+|     password             VARCHAR                                      |
+|     full_name            VARCHAR                                      |
+| UQ  phone_number         VARCHAR (NULLABLE — verified phone only)     |
+|     pending_phone_number VARCHAR (NULLABLE — unverified claim)        |
+|     phone_verified       BOOLEAN DEFAULT FALSE                        |
+|     onboarding_completed BOOLEAN (NULL = legacy completed, FALSE/TRUE)|
+|     auth_provider        VARCHAR (EMAIL / GOOGLE / PHONE)             |
+|     role                 ENUM ('STUDENT', 'RECRUITER', 'ADMIN')       |
+|     enabled              BOOLEAN DEFAULT FALSE (TRUE after verify)    |
+|     token_version        INT DEFAULT 0                                |
+|     created_at           DATETIME                                     |
++-----------------------------------------------------------------------+
+   | 1                  | 1..*                 | 1..*             | 1..*
+   | (user_id, UQ)      | (user_id)            | (user_id)        | (recruiter_user_id)
+   v                    v                      v                  v
++---------------------+ +--------------------+ +----------------+ +--------------------+
+|  student_profiles   | | email_verif_tokens | | pwd_reset_tok  | |     companies      |
++---------------------+ +--------------------+ +----------------+ +--------------------+
+| PK id               | | PK id              | | PK id          | | PK id              |
+| FK user_id (UQ, NN) | | UQ token_hash(64)  | | UQ token_hash  | |    name            |
+|    full_name        | | FK user_id (NN)    | | FK user_id(NN) | |    industry        |
+|    phone            | |    expiry          | |    expiry      | |    website         |
+|    department       | |    used            | |    used        | |    location        |
+|    branch           | |    created_at      | |    created_at  | |    description     |
+|    cgpa             | +--------------------+ +----------------+ |    logo            |
+|    graduation_year  |                                           | FK recruiter_user_id|
+|    skills           |                                           +--------------------+
+|    bio              |                                                    | 1
+|    linkedin_url     |                                                    | (company_id, NN)
+|    github_url       |                                                    v
+|    portfolio_url    |                                           +--------------------+
+|    resume_url       |                                           |        jobs        |
++---------------------+                                           +--------------------+
+   | 1                                                            | PK id              |
+   |                                                              |    title, desc...  |
+   | (student_id)                                                 |    salary_min/max  |
+   +-----------------------------+   +----------------------------+    employment_type |
+                                 |   | (job_id)                   |    work_mode       |
+                                 v   v                            |    deadline        |
+                       +-----------------------+                  |    status          |
+                       |     applications      |                  | FK company_id (NN) |
+                       +-----------------------+                  | FK recruiter_user_id|
+                       | PK id                 |                  +--------------------+
+                       | FK student_id         |
+                       | FK job_id             |
+                       | UQ (student_id,job_id)|
+                       |    status             |
+                       |    applied_at         |
+                       +-----------------------+
 
-Recruiters
-- id PK
-- user_id FK
-- company_id FK
+Mobile OTP & Decoupled SMS Outbox Security Tables:
 
-Companies
-- id PK
-- name
-- industry
-- website
++---------------------------+     +------------------------------+     +------------------------+
+|    mobile_otp_tokens      |     |       phone_otp_locks        |     |    sms_daily_usage     |
++---------------------------+     +------------------------------+     +------------------------+
+| PK id                     |     | PK phone_number VARCHAR(24)  |     | PK usage_date DATE     |
+|    phone_number VARCHAR(20)|    |    (PESSIMISTIC_WRITE lock   |     |    sent_count INT      |
+|    user_id BIGINT (NULL)  |     |     for cross-instance sync) |     |    (atomic SQL guard)  |
+|    purpose ('LOGIN' /     |     +------------------------------+     +------------------------+
+|             'LINK_PHONE') |
+|    otp_hash VARCHAR(64)   |     +-----------------------------------------------------+
+|      (HMAC-SHA256 hex)    |     |                 sms_outbox_messages                 |
+|    expiry DATETIME        |     +-----------------------------------------------------+
+|    attempts INT           |     | PK id                                               |
+|    resend_count INT       |     |    phone_number VARCHAR(20)                         |
+|    used BOOLEAN           |     |    encrypted_payload VARCHAR(1024) (AES-256-GCM)    |
+|    created_at DATETIME    |     |    status ('PENDING','DISPATCHING','SENT',          |
++---------------------------+     |            'FAILED','AMBIGUOUS')                    |
+                                  |    attempt_count, usage_quota_date, otp_token_id    |
+                                  |    last_error, created_at, updated_at, sent_at      |
+                                  +-----------------------------------------------------+
 
-Jobs
-- id PK
-- recruiter_id FK
-- company_id FK
-- title
-- description
-- eligibility
+Key Cardinality & Integrity Rules:
+1. users (1) <-> (1) student_profiles via UNIQUE user_id + pessimistic lock & idempotent initializer for TiDB.
+2. users (recruiter) (1) -> (N) companies -> (N) jobs; ownership verified server-side on every write.
+3. applications enforces UNIQUE (student_id, job_id) constraint (`uk_application_student_job`).
+4. users.phone_number is ONLY written upon OTP verification (`phone_verified = true`); registration & onboarding store unverified numbers strictly in `pending_phone_number`.

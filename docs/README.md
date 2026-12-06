@@ -1,64 +1,32 @@
-# Campus Job
+# CampusJobs Documentation Index
 
-A production-grade full-stack campus placement and recruitment platform built with React.js and Spring Boot.
+Documentation for the **CampusJobs — Smart Campus Placement Portal** (Spring Boot 3.2.5 / Java 17 + React 18 / Vite + MySQL 8 / TiDB Cloud).
 
-## Tech Stack
-- Frontend: React.js, React Router, Axios, Vite
-- Backend: Spring Boot, Spring Security, JWT, Hibernate, MySQL, Maven
-- Testing: JUnit, Mockito
-- DevOps: Docker-ready structure
+---
 
-## Architecture
-- Layered architecture with Controller-Service-Repository pattern
-- DTOs and entity mapping
-- Global exception handling
-- Validation and logging
-- Role-based access control
+## Final-Year Submission Package
 
-## Modules
-- Authentication and user management
-- Student profile and placement workflow
-- Recruiter and company job management
-- Job applications and tracking
-- Admin dashboard and reporting
-- Placement drives and analytics
+| Document | Description |
+|---|---|
+| [`final-submission/FINAL_PROJECT_REPORT.md`](final-submission/FINAL_PROJECT_REPORT.md) | Complete 27-section Final-Year Engineering Project Report (Abstract through References) |
+| [`final-submission/SYSTEM_DIAGRAMS.md`](final-submission/SYSTEM_DIAGRAMS.md) | System Architecture, 11-table ER diagram, DFD Level 0/1/2, and Security/Concurrency Sequence diagrams |
+| [`final-submission/INDIAN_SMS_DLT_AND_ACTIVATION_GUIDE.md`](final-submission/INDIAN_SMS_DLT_AND_ACTIVATION_GUIDE.md) | Indian `+91` SMS provider comparison (Twilio, MSG91, Fast2SMS, AWS SNS), TRAI DLT compliance & Render activation checklist |
+| [`final-submission/DEMO_AND_VIVA_GUIDE.md`](final-submission/DEMO_AND_VIVA_GUIDE.md) | 10–15 minute live demonstration script & 34 panel Viva Q&As |
 
-## Run Instructions
-### Backend
-```bash
-cd backend
-mvn spring-boot:run
-```
+---
 
-### Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
+## Engineering & Operations Guides
 
-### Docker (Production)
-```bash
-# 1. Create environment file
-cp .env.example .env
-
-# 2. Edit .env and set a strong JWT_SECRET
-
-# 3. Build and start all services
-docker compose up --build -d
-
-# 4. Access
-# Frontend : http://localhost:3000
-# Backend  : http://localhost:8080
-# Swagger  : http://localhost:8080/swagger-ui/index.html
-```
-
-See [docs/DOCKER.md](DOCKER.md) for full Docker deployment instructions.
-
-## Documentation
-- 📖 **Deployment Guide:** [docs/DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) — AWS EC2, Render, Railway, DigitalOcean, Docker, HTTPS, secrets.
-- 🗄️ **MySQL Deployment:** [docs/MYSQL_DEPLOYMENT.md](MYSQL_DEPLOYMENT.md)
-- 🔌 **Frontend Integration:** [docs/FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md)
-- 🐳 **Docker Guide:** [docs/DOCKER.md](DOCKER.md)
-- 📄 API Documentation: see docs/api-docs.md
-- 📐 ER Diagram: see docs/er-diagram.txt
+| Document | Description |
+|---|---|
+| [`api-docs.md`](api-docs.md) | Complete REST API endpoint reference across Auth, Onboarding, Phone Linking, Student, Recruiter, Resume, and Admin modules |
+| [`er-diagram.txt`](er-diagram.txt) | Relational database schema covering all 11 JPA tables and constraints |
+| [`api-testing-guide.md`](api-testing-guide.md) | End-to-end API testing scenarios and cURL / Swagger verification guide |
+| [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md) | Full production deployment guide (Render, Vercel, AWS, Docker, Nginx, HTTPS) |
+| [`deployment-guide.md`](deployment-guide.md) | Quick local development and Docker Compose startup steps |
+| [`DOCKER.md`](DOCKER.md) | Container build and Docker Compose setup reference |
+| [`MYSQL_DEPLOYMENT.md`](MYSQL_DEPLOYMENT.md) | MySQL 8.0 / TLS production database setup and hardening |
+| [`SMTP_SETUP.md`](SMTP_SETUP.md) | Transactional SMTP configuration guide (Brevo / TLS) |
+| [`FRONTEND_INTEGRATION.md`](FRONTEND_INTEGRATION.md) | Frontend React-to-Spring-Boot integration architecture notes |
+| [`project-description-resume.md`](project-description-resume.md) | Concise technical summary & resume bullets |
+| [`production-readiness-audit.md`](production-readiness-audit.md) | Historical baseline audit prior to production remediation |

@@ -19,6 +19,7 @@ import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import Skeleton from '../../components/ui/Skeleton';
 import Textarea from '../../components/ui/Textarea';
+import PhoneVerificationCard from '../../components/auth/PhoneVerificationCard';
 import { extractSectionError } from '../../utils/recruiterDashboardUtils';
 
 const isValidUrl = (value) => {
@@ -552,6 +553,8 @@ const CompanyProfile = () => {
           </Card>
         </div>
       </div>
+
+      <PhoneVerificationCard />
 
       {confirmDeleteOpen && company?.id ? (
         <div

@@ -24,12 +24,21 @@ import java.util.Objects;
 @Builder
 public class MobileOtpToken {
 
+    public static final String PURPOSE_LOGIN = "LOGIN";
+    public static final String PURPOSE_LINK_PHONE = "LINK_PHONE";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(nullable = false)
     private String phoneNumber;
+
+    @Column(name = "user_id")
+    private Long userId;
+
+    @Column(name = "purpose", length = 24)
+    private String purpose;
 
     @Column(nullable = false)
     private String otpHash;

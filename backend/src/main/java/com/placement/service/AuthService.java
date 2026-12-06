@@ -689,6 +689,44 @@ public class AuthService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String requestMobileOtp(String rawPhoneNumber) {
+        return requestOtpInternal(rawPhoneNumber, MobileOtpToken.PURPOSE_LOGIN, null);
+    }
+
+    /**
+     * Initiates authenticated mobile phone linking for the signed-in user's own account.
+     * Ties the generated OTP strictly to {@code currentUser.id} and the exact normalized number,
+     * blocks numbers already verified on another account, and never alters existing verified phone
+     * state if SMS delivery fails.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public String requestAccountPhoneLinkOtp(String authenticatedEmail, String rawPhoneNumber) {
+        User currentUser = resolveEnabledUserByEmail(authenticatedEmail);
+        String normalized = normalizePhoneNumber(rawPhoneNumber);
+        validateAllowedCountryCode(normalized);
+        requireOtpHashSecret();
+        requireSmsDispatchEnabled();
+
+        userRepository.findByPhoneNumber(normalized).ifPresent(existingOwner -> {
+            if (!existingOwner.getId().equals(currentUser.getId())) {
+                throw new IllegalStateException("This mobile number is already linked to another account.");
+            }
+        });
+
+        if (currentUser.isPhoneVerified() && normalized.equals(currentUser.getPhoneNumber())) {
+            throw new IllegalArgumentException("This mobile number is already verified on your account.");
+        }
+
+        executeInOtpTransaction(() -> {
+            User managed = userRepository.findByIdForUpdate(currentUser.getId()).orElse(currentUser);
+            managed.setPendingPhoneNumber(normalized);
+            userRepository.save(managed);
+            return null;
+        });
+
+        return requestOtpInternal(normalized, MobileOtpToken.PURPOSE_LINK_PHONE, currentUser.getId());
+    }
+
+    private String requestOtpInternal(String rawPhoneNumber, String purpose, Long targetUserId) {
         String normalized = normalizePhoneNumber(rawPhoneNumber);
         validateAllowedCountryCode(normalized);
         requireOtpHashSecret();
@@ -697,13 +735,13 @@ public class AuthService {
         ReentrantLock phoneLock = lockForPhone(normalized);
         phoneLock.lock();
         try {
-            return executeInOtpTransaction(() -> dispatchMobileOtpInTransaction(normalized));
+            return executeInOtpTransaction(() -> dispatchMobileOtpInTransaction(normalized, purpose, targetUserId));
         } finally {
             phoneLock.unlock();
         }
     }
 
-    private String dispatchMobileOtpInTransaction(String normalized) {
+    private String dispatchMobileOtpInTransaction(String normalized, String purpose, Long targetUserId) {
         LocalDateTime now = LocalDateTime.now();
 
         // 1. Lock any active OTP rows for this phone and also check the latest token regardless
@@ -768,6 +806,8 @@ public class AuthService {
             // 7. Save HMAC-SHA256 hashed token (never store raw OTP)
             MobileOtpToken token = MobileOtpToken.builder()
                     .phoneNumber(normalized)
+                    .userId(targetUserId)
+                    .purpose(purpose)
                     .otpHash(hmacSha256Otp(normalized, otpString))
                     .expiry(now.plusMinutes(otpTtlMinutes))
                     .attempts(0)
@@ -800,10 +840,97 @@ public class AuthService {
      */
     @Transactional(noRollbackFor = {BadCredentialsException.class, DisabledException.class})
     public AuthResponse verifyMobileOtp(String rawPhoneNumber, String rawOtp) {
+        String normalized = normalizePhoneNumber(rawPhoneNumber);
+        validateAndConsumeOtpToken(normalized, rawOtp, MobileOtpToken.PURPOSE_LOGIN, null);
+
+        // Resolve or create user
+        User user = userRepository.findByPhoneNumber(normalized).orElse(null);
+
+        if (user != null) {
+            if (!user.isEnabled()) {
+                throw new DisabledException("Account is disabled. Please contact administrator.");
+            }
+            user.setPhoneVerified(true);
+            userRepository.save(user);
+        } else {
+            // New user via Mobile OTP: default role is STUDENT, never ADMIN
+            String syntheticEmail = "phone_" + normalized.replaceAll("[^0-9]", "") + "@phone.campusjob.local";
+            if (userRepository.existsByEmail(syntheticEmail)) {
+                syntheticEmail = "phone_" + normalized.replaceAll("[^0-9]", "") + "_" + System.nanoTime() + "@phone.campusjob.local";
+            }
+
+            user = User.builder()
+                    .phoneNumber(normalized)
+                    .phoneVerified(true)
+                    .onboardingCompleted(Boolean.TRUE)
+                    .email(syntheticEmail)
+                    .fullName("Mobile User")
+                    .password(passwordEncoder.encode(generateSecureToken()))
+                    .role(User.Role.STUDENT)
+                    .enabled(true)
+                    .build();
+            userRepository.save(user);
+        }
+
+        UserDetails userDetails = AppUserDetails.from(user);
+
+        String jwt = jwtUtil.generateToken(userDetails);
+        return AuthResponse.builder()
+                .token(jwt)
+                .role(user.getRole().name())
+                .requiresEmailVerification(false)
+                .requiresPhoneOnboarding(false)
+                .phoneVerified(true)
+                .phoneNumber(user.getPhoneNumber())
+                .pendingPhoneNumber(user.getPendingPhoneNumber())
+                .message("Mobile authentication successful")
+                .build();
+    }
+
+    /**
+     * Verifies a phone-linking OTP for the authenticated user and atomically promotes
+     * the normalized mobile number onto their account without altering roles or creating duplicates.
+     */
+    @Transactional(noRollbackFor = {BadCredentialsException.class, DisabledException.class})
+    public AuthResponse verifyAccountPhoneLinkOtp(String authenticatedEmail, String rawPhoneNumber, String rawOtp) {
+        User resolved = resolveEnabledUserByEmail(authenticatedEmail);
+        String normalized = normalizePhoneNumber(rawPhoneNumber);
+
+        validateAndConsumeOtpToken(normalized, rawOtp, MobileOtpToken.PURPOSE_LINK_PHONE, resolved.getId());
+
+        User user = userRepository.findByIdForUpdate(resolved.getId()).orElse(resolved);
+        if (!user.isEnabled()) {
+            throw new DisabledException("Account is disabled. Please contact administrator.");
+        }
+
+        userRepository.findByPhoneNumber(normalized).ifPresent(existingOwner -> {
+            if (!existingOwner.getId().equals(user.getId())) {
+                throw new IllegalStateException("This mobile number is already linked to another account.");
+            }
+        });
+
+        user.setPhoneNumber(normalized);
+        user.setPhoneVerified(true);
+        user.setPendingPhoneNumber(null);
+        user.setOnboardingCompleted(Boolean.TRUE);
+        userRepository.save(user);
+
+        return AuthResponse.builder()
+                .token(null)
+                .role(user.getRole().name())
+                .requiresEmailVerification(false)
+                .requiresPhoneOnboarding(false)
+                .phoneVerified(true)
+                .phoneNumber(user.getPhoneNumber())
+                .pendingPhoneNumber(null)
+                .message("Mobile number verified and linked to your account.")
+                .build();
+    }
+
+    private void validateAndConsumeOtpToken(String normalized, String rawOtp, String expectedPurpose, Long expectedUserId) {
         if (rawOtp == null || rawOtp.isBlank()) {
             throw new InvalidOtpException("OTP is required");
         }
-        String normalized = normalizePhoneNumber(rawPhoneNumber);
         validateAllowedCountryCode(normalized);
         requireOtpHashSecret();
         LocalDateTime now = LocalDateTime.now();
@@ -812,6 +939,16 @@ public class AuthService {
         MobileOtpToken token = (activeTokens != null && !activeTokens.isEmpty()) ? activeTokens.get(0) : null;
         if (token == null) {
             throw new InvalidOtpException("No active OTP request found. Please request a new OTP.");
+        }
+
+        boolean purposeMatches = MobileOtpToken.PURPOSE_LOGIN.equals(expectedPurpose)
+                ? (token.getPurpose() == null || MobileOtpToken.PURPOSE_LOGIN.equals(token.getPurpose()))
+                        && token.getUserId() == null
+                : expectedPurpose.equals(token.getPurpose())
+                        && expectedUserId != null
+                        && expectedUserId.equals(token.getUserId());
+        if (!purposeMatches) {
+            throw new InvalidOtpException("No active OTP request found for this action. Please request a new OTP.");
         }
 
         if (token.getExpiry() == null || token.getExpiry().isBefore(now)) {
@@ -842,43 +979,6 @@ public class AuthService {
             throw new InvalidOtpException("OTP is no longer valid. Please request a new one.");
         }
         mobileOtpTokenRepository.invalidateActiveTokensForPhone(normalized);
-
-        // Resolve or create user
-        User user = userRepository.findByPhoneNumber(normalized).orElse(null);
-
-        if (user != null) {
-            if (!user.isEnabled()) {
-                throw new DisabledException("Account is disabled. Please contact administrator.");
-            }
-            user.setPhoneVerified(true);
-            userRepository.save(user);
-        } else {
-            // New user via Mobile OTP: default role is STUDENT, never ADMIN
-            String syntheticEmail = "phone_" + normalized.replaceAll("[^0-9]", "") + "@phone.campusjob.local";
-            if (userRepository.existsByEmail(syntheticEmail)) {
-                syntheticEmail = "phone_" + normalized.replaceAll("[^0-9]", "") + "_" + System.nanoTime() + "@phone.campusjob.local";
-            }
-
-            user = User.builder()
-                    .phoneNumber(normalized)
-                    .phoneVerified(true)
-                    .email(syntheticEmail)
-                    .fullName("Mobile User")
-                    .password(passwordEncoder.encode(generateSecureToken()))
-                    .role(User.Role.STUDENT)
-                    .enabled(true)
-                    .build();
-            userRepository.save(user);
-        }
-
-        UserDetails userDetails = AppUserDetails.from(user);
-
-        String jwt = jwtUtil.generateToken(userDetails);
-        return AuthResponse.builder()
-                .token(jwt)
-                .role(user.getRole().name())
-                .message("Mobile authentication successful")
-                .build();
     }
 
     /**

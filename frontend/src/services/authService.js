@@ -105,6 +105,26 @@ export const getAccountPhoneStatus = async () => {
   return res.data;
 };
 
+/**
+ * Request an OTP to verify and link a mobile number on the signed-in account.
+ *
+ * POST /api/auth/account/phone/request-otp
+ */
+export const requestAccountPhoneOtp = async (phoneNumber) => {
+  const res = await api.post("/api/auth/account/phone/request-otp", { phoneNumber });
+  return res.data;
+};
+
+/**
+ * Verify a phone-linking OTP and bind the number to the signed-in account.
+ *
+ * POST /api/auth/account/phone/verify-otp
+ */
+export const verifyAccountPhoneOtp = async (phoneNumber, otp) => {
+  const res = await api.post("/api/auth/account/phone/verify-otp", { phoneNumber, otp });
+  return res.data;
+};
+
 const authService = {
   requestPasswordReset,
   resetPassword,
@@ -114,6 +134,8 @@ const authService = {
   verifyMobileOtp,
   completePhoneOnboarding,
   getAccountPhoneStatus,
+  requestAccountPhoneOtp,
+  verifyAccountPhoneOtp,
 };
 
 export default authService;

@@ -285,4 +285,41 @@ public class AuthController {
                 authentication != null ? authentication.getName() : null
         ));
     }
+
+    @PostMapping("/account/phone/request-otp")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Request OTP to verify and link a mobile number to the signed-in account",
+            description = "Stores the number as unverified pending contact and dispatches a linking OTP bound to the authenticated user."
+    )
+    public ResponseEntity<Object> requestAccountPhoneLinkOtp(
+            @Valid @RequestBody com.placement.dto.MobileOtpRequest request,
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkOtpRequestIpLimit(clientIpResolver.resolve(httpRequest));
+        String message = authService.requestAccountPhoneLinkOtp(
+                authentication != null ? authentication.getName() : null,
+                request.getPhoneNumber()
+        );
+        return ResponseEntity.ok(java.util.Map.of("message", message));
+    }
+
+    @PostMapping("/account/phone/verify-otp")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Verify linking OTP and bind mobile number to the signed-in account",
+            description = "Atomically promotes the verified mobile number onto the authenticated user's own account without altering roles."
+    )
+    public ResponseEntity<AuthResponse> verifyAccountPhoneLinkOtp(
+            @Valid @RequestBody com.placement.dto.MobileOtpVerifyRequest request,
+            Authentication authentication,
+            HttpServletRequest httpRequest) {
+        String normalizedPhone = authService.normalizePhoneNumber(request.getPhoneNumber());
+        authRateLimitService.checkOtpVerifyLimit(clientIpResolver.resolve(httpRequest), normalizedPhone);
+        return ResponseEntity.ok(authService.verifyAccountPhoneLinkOtp(
+                authentication != null ? authentication.getName() : null,
+                request.getPhoneNumber(),
+                request.getOtp()
+        ));
+    }
 }

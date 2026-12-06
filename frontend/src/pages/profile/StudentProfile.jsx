@@ -19,6 +19,7 @@ import { Card } from '../../components/ui/Card';
 import Input from '../../components/ui/Input';
 import Skeleton from '../../components/ui/Skeleton';
 import Textarea from '../../components/ui/Textarea';
+import PhoneVerificationCard from '../../components/auth/PhoneVerificationCard';
 import { extractSectionError } from '../../utils/studentDashboardUtils';
 
 const currentYear = new Date().getFullYear();
@@ -575,6 +576,8 @@ const StudentProfile = () => {
           </Button>
         </div>
       </form>
+
+      <PhoneVerificationCard />
     </div>
   );
 };

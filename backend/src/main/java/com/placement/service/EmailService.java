@@ -96,10 +96,13 @@ public class EmailService {
                 || mailHost.contains("mailpit")
                 || mailHost.contains("mailhog"));
         boolean hasHost = mailHost != null && !mailHost.isBlank();
+        boolean malformedHost = hasHost && (mailHost.contains("@") || mailHost.trim().chars().anyMatch(Character::isWhitespace));
         boolean hasCredentials = mailUsername != null && !mailUsername.isBlank();
-        this.emailEnabled = mailEnabledFlag && hasHost && (hasCredentials || isLocalHost);
+        this.emailEnabled = mailEnabledFlag && hasHost && !malformedHost && (hasCredentials || isLocalHost);
 
-        if (!this.emailEnabled) {
+        if (malformedHost) {
+            log.error("Invalid MAIL_HOST configuration detected (contains '@' or whitespace; check that MAIL_HOST and MAIL_USERNAME are not swapped). Email delivery is disabled.");
+        } else if (!this.emailEnabled) {
             log.warn("Email delivery is in SIMULATION mode (SMTP unconfigured or app.mail.enabled=false). Real emails will not be dispatched.");
         } else {
             log.info("Email delivery is ENABLED via SMTP host: {}", mailHost.trim());
@@ -151,8 +154,12 @@ public class EmailService {
             dispatchMultipartMimeMessage(mimePreview, to.trim(), content.subject(), content.plainTextBody(), content.htmlBody());
             log.info("Dispatched multipart password reset email to {}.", maskEmail(to));
         } catch (EmailDeliveryException ex) {
-            log.error("Password reset email failed [reason={}] for {}: {}",
-                    ex.getReason(), maskEmail(to), ex.getMessage());
+            Throwable root = getRootCause(ex);
+            log.error("Password reset email failed [reason={}, rootCause={}] for {}: {}",
+                    ex.getReason(),
+                    root != null ? root.getClass().getSimpleName() : "unknown",
+                    maskEmail(to),
+                    ex.getMessage());
             if (isProdProfile()) {
                 throw new ServiceUnavailableException("Password reset email service is currently unavailable.");
             }
@@ -341,13 +348,23 @@ public class EmailService {
             mailSender.send(mimeMessage);
         } catch (MailException ex) {
             FailureReason reason = classifyMailException(ex);
+            Throwable root = getRootCause(ex);
+            String rootType = root != null ? root.getClass().getSimpleName() : ex.getClass().getSimpleName();
             String msg = switch (reason) {
-                case AUTHENTICATION_FAILED -> "SMTP authentication failed. Verify MAIL_USERNAME and MAIL_PASSWORD.";
-                case CONNECTION_TIMEOUT -> "SMTP connection timed out. Check MAIL_HOST, MAIL_PORT, and TLS settings.";
-                default -> "SMTP dispatch failed.";
+                case AUTHENTICATION_FAILED -> "SMTP authentication failed (" + rootType + "). Verify MAIL_USERNAME and MAIL_PASSWORD.";
+                case CONNECTION_TIMEOUT -> "SMTP connection timed out (" + rootType + "). Check MAIL_HOST, MAIL_PORT, and TLS settings.";
+                default -> "SMTP dispatch failed (" + rootType + ").";
             };
             throw new EmailDeliveryException(reason, msg, ex);
         }
+    }
+
+    private Throwable getRootCause(Throwable ex) {
+        Throwable cursor = ex;
+        while (cursor != null && cursor.getCause() != null && cursor.getCause() != cursor) {
+            cursor = cursor.getCause();
+        }
+        return cursor;
     }
 
     private FailureReason classifyMailException(Throwable ex) {
@@ -394,7 +411,7 @@ public class EmailService {
         return message.replaceAll("[\\r\\n]+", " ");
     }
 
-    private String maskEmail(String email) {
+    public static String maskEmailAddress(String email) {
         if (email == null || !email.contains("@")) {
             return "[invalid-email]";
         }
@@ -404,6 +421,10 @@ public class EmailService {
             return "***" + trimmed.substring(at);
         }
         return trimmed.substring(0, 2) + "***" + trimmed.substring(at);
+    }
+
+    private String maskEmail(String email) {
+        return maskEmailAddress(email);
     }
 
     private boolean isProdProfile() {

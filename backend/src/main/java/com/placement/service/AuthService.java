@@ -8,6 +8,7 @@ import com.placement.dto.RegisterRequest;
 import com.placement.entity.MobileOtpToken;
 import com.placement.entity.PasswordResetToken;
 import com.placement.entity.User;
+import com.placement.event.UserRegisteredEvent;
 import com.placement.exception.InvalidOtpException;
 import com.placement.exception.RateLimitExceededException;
 import com.placement.exception.ServiceUnavailableException;
@@ -15,8 +16,9 @@ import com.placement.repository.MobileOtpTokenRepository;
 import com.placement.repository.PasswordResetTokenRepository;
 import com.placement.repository.UserRepository;
 import com.placement.validation.PasswordPolicy;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -37,7 +39,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
 public class AuthService {
 
@@ -50,6 +51,60 @@ public class AuthService {
     private final EmailService emailService;
     private final MobileOtpTokenRepository mobileOtpTokenRepository;
     private final SmsService smsService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * Backward-compatible constructor for unit tests that do not supply an event publisher.
+     */
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtUtil jwtUtil,
+            LoginAttemptService loginAttemptService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            EmailService emailService,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            SmsService smsService
+    ) {
+        this(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtUtil,
+                loginAttemptService,
+                passwordResetTokenRepository,
+                emailService,
+                mobileOtpTokenRepository,
+                smsService,
+                null
+        );
+    }
+
+    @Autowired
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtUtil jwtUtil,
+            LoginAttemptService loginAttemptService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            EmailService emailService,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            SmsService smsService,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.authenticationManager = authenticationManager;
+        this.jwtUtil = jwtUtil;
+        this.loginAttemptService = loginAttemptService;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
+        this.emailService = emailService;
+        this.mobileOtpTokenRepository = mobileOtpTokenRepository;
+        this.smsService = smsService;
+        this.eventPublisher = eventPublisher;
+    }
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -104,11 +159,13 @@ public class AuthService {
                 .enabled(true)
                 .build();
 
-        userRepository.save(user);
-        UserDetails userDetails = AppUserDetails.from(user);
+        User persisted = userRepository.save(user);
+        User targetUser = persisted != null ? persisted : user;
+        publishWelcomeEventIfEligible(targetUser);
+        UserDetails userDetails = AppUserDetails.from(targetUser);
 
         String token = jwtUtil.generateToken(userDetails);
-        return AuthResponse.builder().token(token).role(user.getRole().name()).message("Registration successful").build();
+        return AuthResponse.builder().token(token).role(targetUser.getRole().name()).message("Registration successful").build();
     }
 
     public AuthResponse login(LoginRequest request) {
@@ -176,7 +233,9 @@ public class AuthService {
                     .role(User.Role.STUDENT)
                     .enabled(true)
                     .build();
-            userRepository.save(user);
+            User persisted = userRepository.save(user);
+            user = persisted != null ? persisted : user;
+            publishWelcomeEventIfEligible(user);
         }
 
         UserDetails userDetails = AppUserDetails.from(user);
@@ -187,6 +246,26 @@ public class AuthService {
                 .role(user.getRole().name())
                 .message("Google authentication successful")
                 .build();
+    }
+
+    private void publishWelcomeEventIfEligible(User user) {
+        if (eventPublisher == null || user == null) {
+            return;
+        }
+        if (user.getRole() != User.Role.STUDENT && user.getRole() != User.Role.RECRUITER) {
+            return;
+        }
+        String email = user.getEmail();
+        if (email == null || email.isBlank()
+                || email.trim().toLowerCase().endsWith(WelcomeEmailEventListener.SYNTHETIC_PHONE_EMAIL_DOMAIN)) {
+            return;
+        }
+        eventPublisher.publishEvent(new UserRegisteredEvent(
+                user.getId(),
+                email.trim().toLowerCase(),
+                user.getFullName(),
+                user.getRole()
+        ));
     }
 
     /**

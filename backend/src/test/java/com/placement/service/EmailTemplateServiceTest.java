@@ -17,10 +17,25 @@ class EmailTemplateServiceTest {
         assertTrue(reset.htmlBody().contains("Reset Password"));
         assertTrue(reset.htmlBody().contains("CampusJobs"));
 
-        EmailContent welcome = service.welcome("Aarav Sharma", "Student", "https://campus-job-amber.vercel.app/login");
-        assertEquals("Welcome to CampusJobs", welcome.subject());
-        assertTrue(welcome.plainTextBody().contains("Aarav Sharma"));
-        assertTrue(welcome.htmlBody().contains("Open CampusJobs"));
+        EmailContent studentWelcome = service.welcome("Aarav Sharma", "Student", "https://campus-job-amber.vercel.app/login");
+        assertEquals("Welcome to CampusJobs – Your Career Journey Starts Here!", studentWelcome.subject());
+        assertTrue(studentWelcome.plainTextBody().contains("Aarav Sharma"));
+        assertTrue(studentWelcome.plainTextBody().contains("Discover jobs and internships"));
+        assertTrue(studentWelcome.plainTextBody().contains("upload your resume"));
+        assertTrue(studentWelcome.plainTextBody().contains("https://campus-job-amber.vercel.app/login"));
+        assertTrue(studentWelcome.htmlBody().contains("Login to CampusJobs"));
+        assertTrue(studentWelcome.htmlBody().contains("#2563EB"));
+        assertTrue(studentWelcome.htmlBody().contains("#FFFFFF"));
+        assertTrue(studentWelcome.htmlBody().contains("#F8FAFC"));
+
+        EmailContent recruiterWelcome = service.welcome("Priya Nair", "Recruiter", "https://campus-job-amber.vercel.app/login");
+        assertEquals("Welcome to CampusJobs – Start Hiring Talent!", recruiterWelcome.subject());
+        assertTrue(recruiterWelcome.plainTextBody().contains("Priya Nair"));
+        assertTrue(recruiterWelcome.plainTextBody().contains("company profile"));
+        assertTrue(recruiterWelcome.plainTextBody().contains("Post job opportunities"));
+        assertTrue(recruiterWelcome.plainTextBody().contains("Review student applications"));
+        assertTrue(recruiterWelcome.htmlBody().contains("Login to CampusJobs"));
+        assertTrue(recruiterWelcome.htmlBody().contains("https://campus-job-amber.vercel.app/login"));
 
         EmailContent verify = service.emailVerification("Aarav Sharma", "https://campus-job-amber.vercel.app/verify?t=xyz", 60);
         assertTrue(verify.subject().contains("Verify Your CampusJobs Email"));

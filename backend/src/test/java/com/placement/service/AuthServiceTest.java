@@ -7,6 +7,7 @@ import com.placement.dto.RegisterRequest;
 import com.placement.entity.MobileOtpToken;
 import com.placement.entity.PasswordResetToken;
 import com.placement.entity.User;
+import com.placement.event.UserRegisteredEvent;
 import com.placement.exception.RateLimitExceededException;
 import com.placement.exception.ServiceUnavailableException;
 import com.placement.repository.MobileOtpTokenRepository;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -68,6 +70,9 @@ class AuthServiceTest {
     @Mock
     private SmsService smsService;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private AuthService authService;
 
     @BeforeEach
@@ -81,7 +86,8 @@ class AuthServiceTest {
                 passwordResetTokenRepository,
                 emailService,
                 mobileOtpTokenRepository,
-                smsService
+                smsService,
+                eventPublisher
         );
     }
 
@@ -604,5 +610,59 @@ class AuthServiceTest {
         assertTrue(response.contains("If that email address is registered"));
         verify(passwordResetTokenRepository, never()).save(any());
         verify(emailService, never()).sendPasswordResetEmail(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void register_publishesUserRegisteredEventOnceForStudentAndRecruiter_andNeverOnLoginOrDuplicate() {
+        RegisterRequest studentReq = new RegisterRequest();
+        studentReq.setFullName("Aarav Student");
+        studentReq.setEmail("AARAV@Example.com");
+        studentReq.setPassword("StrongPass@123");
+        studentReq.setRole("STUDENT");
+
+        when(loginAttemptService.isRegistrationAllowed(any())).thenReturn(true);
+        when(userRepository.existsByEmail("aarav@example.com")).thenReturn(false);
+        when(userRepository.existsByEmailIgnoreCase("aarav@example.com")).thenReturn(false);
+        when(passwordEncoder.encode(anyString())).thenReturn("encoded");
+        when(jwtUtil.generateToken(any())).thenReturn("jwt-token");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(42L);
+            return u;
+        });
+
+        authService.register(studentReq);
+
+        ArgumentCaptor<UserRegisteredEvent> eventCaptor = ArgumentCaptor.forClass(UserRegisteredEvent.class);
+        verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
+        assertEquals(42L, eventCaptor.getValue().userId());
+        assertEquals("aarav@example.com", eventCaptor.getValue().email());
+        assertEquals("Aarav Student", eventCaptor.getValue().fullName());
+        assertEquals(User.Role.STUDENT, eventCaptor.getValue().role());
+
+        clearInvocations(eventPublisher);
+
+        RegisterRequest recruiterReq = new RegisterRequest();
+        recruiterReq.setFullName("Priya Recruiter");
+        recruiterReq.setEmail("priya@company.com");
+        recruiterReq.setPassword("StrongPass@123");
+        recruiterReq.setRole("RECRUITER");
+        when(userRepository.existsByEmail("priya@company.com")).thenReturn(false);
+        when(userRepository.existsByEmailIgnoreCase("priya@company.com")).thenReturn(false);
+
+        authService.register(recruiterReq);
+        verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
+        assertEquals(User.Role.RECRUITER, eventCaptor.getValue().role());
+        assertEquals("priya@company.com", eventCaptor.getValue().email());
+
+        clearInvocations(eventPublisher);
+
+        when(userRepository.existsByEmail("dup@example.com")).thenReturn(true);
+        RegisterRequest dupReq = new RegisterRequest();
+        dupReq.setEmail("dup@example.com");
+        dupReq.setPassword("StrongPass@123");
+        dupReq.setRole("STUDENT");
+        assertThrows(IllegalArgumentException.class, () -> authService.register(dupReq));
+        verifyNoInteractions(eventPublisher);
     }
 }

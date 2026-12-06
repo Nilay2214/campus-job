@@ -248,4 +248,31 @@ class EmailServiceTest {
         assertFalse(result.simulated());
         assertEquals(FailureReason.CONNECTION_TIMEOUT, result.failureReason());
     }
+
+    @Test
+    void constructor_whenMailHostContainsAtSignAsSwappedLogin_disablesEmailAndDoesNotLogHostValue() {
+        Logger logger = (Logger) LoggerFactory.getLogger(EmailService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try {
+            String swappedLogin = "c6f1d3001@smtp-brevo.com";
+            EmailService service = new EmailService(swappedLogin, "smtp-relay.brevo.com", "noreply@campusjob.com", true, mailSender);
+            MockEnvironment prodEnv = new MockEnvironment();
+            prodEnv.setActiveProfiles("prod");
+            service.setEnvironment(prodEnv);
+
+            assertFalse(service.isEmailEnabled());
+            assertTrue(service.isProductionWithoutEmail());
+
+            String joinedLogs = appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .reduce("", (a, b) -> a + "\n" + b);
+            assertTrue(joinedLogs.contains("Invalid MAIL_HOST configuration detected"));
+            assertFalse(joinedLogs.contains(swappedLogin), "Swapped credential/login in MAIL_HOST must not be logged");
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
 }

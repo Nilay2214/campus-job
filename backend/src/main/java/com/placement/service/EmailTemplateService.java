@@ -57,24 +57,84 @@ public class EmailTemplateService {
         String displayName = fallbackText(fullName, "there");
         String roleText = fallbackText(roleLabel, "Member");
         String safeUrl = sanitizeHttpUrl(loginUrl);
-        String subject = "Welcome to CampusJobs";
 
-        String plainText = "Hello " + displayName + ",\n\n"
-                + "Welcome to CampusJobs! Your " + roleText + " account has been created.\n\n"
-                + (safeUrl.isEmpty() ? "" : "Sign in to explore opportunities:\n" + safeUrl + "\n\n")
-                + "Regards,\nCampusJobs Team\n";
+        boolean isStudent = "STUDENT".equalsIgnoreCase(roleText) || "ROLE_STUDENT".equalsIgnoreCase(roleText);
+        boolean isRecruiter = "RECRUITER".equalsIgnoreCase(roleText) || "ROLE_RECRUITER".equalsIgnoreCase(roleText);
 
-        String bodyHtml = "<p style=\"margin:0 0 16px 0;\">Hello " + escapeHtml(displayName) + ",</p>"
-                + "<p style=\"margin:0 0 16px 0;\">Welcome to <strong>CampusJobs</strong>! Your "
-                + escapeHtml(roleText) + " account is ready.</p>"
-                + (!safeUrl.isEmpty() ? actionButtonHtml(safeUrl, "Open CampusJobs") : "")
-                + "<p style=\"margin:16px 0 0 0;font-size:13px;color:#64748B;\">Complete your profile to get the most out of campus placement drives.</p>";
+        String subject;
+        String introLine;
+        String sectionTitle;
+        String[] highlights;
+        String closingNote;
+
+        if (isStudent) {
+            subject = "Welcome to CampusJobs – Your Career Journey Starts Here!";
+            introLine = "Welcome to CampusJobs! CampusJobs helps students connect with verified employers, campus placement drives, and early-career opportunities in one place.";
+            sectionTitle = "Here is what you can do next:";
+            highlights = new String[]{
+                    "Discover jobs and internships matched to your skills",
+                    "Apply for opportunities with a single streamlined flow",
+                    "Track application progress from submission through shortlisting",
+                    "Complete your student profile and upload your resume to get noticed by recruiters"
+            };
+            closingNote = "Complete your student profile and upload your resume so you are ready when new roles open.";
+        } else if (isRecruiter) {
+            subject = "Welcome to CampusJobs – Start Hiring Talent!";
+            introLine = "Welcome to CampusJobs! CampusJobs gives your recruitment team a centralized workspace to reach qualified campus candidates and manage hiring drives.";
+            sectionTitle = "Here is how to get started:";
+            highlights = new String[]{
+                    "Create or complete your company profile for prospective applicants",
+                    "Post job opportunities and internships across campus roles",
+                    "Review student applications and resumes in one place",
+                    "Manage candidates and recruitment activities through each hiring stage"
+            };
+            closingNote = "Sign in to set up your company profile and publish your first job opening.";
+        } else {
+            subject = "Welcome to CampusJobs";
+            introLine = "Welcome to CampusJobs! Your " + roleText + " account has been created.";
+            sectionTitle = "Getting started on CampusJobs:";
+            highlights = new String[]{
+                    "Complete your profile details",
+                    "Explore platform opportunities and workflows"
+            };
+            closingNote = "Sign in anytime to manage your CampusJobs activity.";
+        }
+
+        StringBuilder plainText = new StringBuilder();
+        plainText.append("Hello ").append(displayName).append(",\n\n")
+                .append(introLine).append("\n\n")
+                .append(sectionTitle).append("\n");
+        for (String item : highlights) {
+            plainText.append("- ").append(item).append("\n");
+        }
+        plainText.append("\n");
+        if (!safeUrl.isEmpty()) {
+            plainText.append("Login to CampusJobs: ").append(safeUrl).append("\n\n");
+        }
+        plainText.append(closingNote).append("\n\nRegards,\nCampusJobs Team\n");
+
+        StringBuilder bodyHtml = new StringBuilder();
+        bodyHtml.append("<p style=\"margin:0 0 16px 0;\">Hello ").append(escapeHtml(displayName)).append(",</p>")
+                .append("<p style=\"margin:0 0 16px 0;\">").append(escapeHtml(introLine)).append("</p>")
+                .append("<div style=\"margin:16px 0;padding:16px 18px;border-radius:8px;background-color:#F8FAFC;border:1px solid #E2E8F0;\">")
+                .append("<p style=\"margin:0 0 10px 0;font-weight:600;color:#0F172A;font-size:14px;\">")
+                .append(escapeHtml(sectionTitle))
+                .append("</p>")
+                .append("<ul style=\"margin:0;padding-left:18px;color:#334155;font-size:13px;\">");
+        for (String item : highlights) {
+            bodyHtml.append("<li style=\"margin:0 0 6px 0;\">").append(escapeHtml(item)).append("</li>");
+        }
+        bodyHtml.append("</ul></div>")
+                .append(actionButtonHtml(safeUrl, "Login to CampusJobs"))
+                .append("<p style=\"margin:16px 0 0 0;font-size:13px;color:#64748B;\">")
+                .append(escapeHtml(closingNote))
+                .append("</p>");
 
         return new EmailContent(
                 "welcome",
                 subject,
-                plainText,
-                wrapLayout("Welcome to CampusJobs", bodyHtml)
+                plainText.toString(),
+                wrapLayout("Welcome to CampusJobs", bodyHtml.toString())
         );
     }
 

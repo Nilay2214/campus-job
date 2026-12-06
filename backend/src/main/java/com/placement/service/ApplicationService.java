@@ -9,7 +9,7 @@ import com.placement.repository.ApplicationRepository;
 import com.placement.repository.JobRepository;
 import com.placement.repository.StudentProfileRepository;
 import com.placement.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -21,7 +21,6 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
 public class ApplicationService {
 
@@ -30,6 +29,32 @@ public class ApplicationService {
     private final JobRepository jobRepository;
     private final UserRepository userRepository;
     private final com.placement.service.MapperService mapperService;
+    private final StudentProfileInitializer studentProfileInitializer;
+
+    public ApplicationService(
+            ApplicationRepository applicationRepository,
+            StudentProfileRepository studentProfileRepository,
+            JobRepository jobRepository,
+            UserRepository userRepository,
+            com.placement.service.MapperService mapperService) {
+        this(applicationRepository, studentProfileRepository, jobRepository, userRepository, mapperService, null);
+    }
+
+    @Autowired
+    public ApplicationService(
+            ApplicationRepository applicationRepository,
+            StudentProfileRepository studentProfileRepository,
+            JobRepository jobRepository,
+            UserRepository userRepository,
+            com.placement.service.MapperService mapperService,
+            StudentProfileInitializer studentProfileInitializer) {
+        this.applicationRepository = applicationRepository;
+        this.studentProfileRepository = studentProfileRepository;
+        this.jobRepository = jobRepository;
+        this.userRepository = userRepository;
+        this.mapperService = mapperService;
+        this.studentProfileInitializer = studentProfileInitializer;
+    }
 
     @Transactional
     public ApplicationDTO applyToJob(Long jobId) {
@@ -119,9 +144,11 @@ private StudentProfile getAuthenticatedStudent() {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        // Auto-create an empty profile for a newly registered student so that
-        // application flows (e.g. fetching "My Applications") do not fail with
-        // "Profile not found" when the student has never created a profile.
+        // Auto-create an empty profile safely for a newly registered student so that
+        // parallel dashboard flows do not race on student_profiles.user_id.
+        if (studentProfileInitializer != null) {
+            return studentProfileInitializer.getOrCreateProfile(user);
+        }
         return studentProfileRepository.findByUser(user)
                 .orElseGet(() -> {
                     StudentProfile profile = new StudentProfile();

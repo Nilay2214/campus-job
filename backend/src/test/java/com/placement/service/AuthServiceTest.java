@@ -4,12 +4,17 @@ import com.placement.config.JwtUtil;
 import com.placement.dto.AuthResponse;
 import com.placement.dto.LoginRequest;
 import com.placement.dto.RegisterRequest;
+import com.placement.entity.EmailVerificationToken;
 import com.placement.entity.MobileOtpToken;
 import com.placement.entity.PasswordResetToken;
 import com.placement.entity.User;
+import com.placement.event.UserEmailVerifiedEvent;
 import com.placement.event.UserRegisteredEvent;
+import com.placement.event.VerificationEmailRequestedEvent;
+import com.placement.exception.EmailNotVerifiedException;
 import com.placement.exception.RateLimitExceededException;
 import com.placement.exception.ServiceUnavailableException;
+import com.placement.repository.EmailVerificationTokenRepository;
 import com.placement.repository.MobileOtpTokenRepository;
 import com.placement.repository.PasswordResetTokenRepository;
 import com.placement.repository.UserRepository;
@@ -73,6 +78,9 @@ class AuthServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private EmailVerificationTokenRepository emailVerificationTokenRepository;
+
     private AuthService authService;
 
     @BeforeEach
@@ -87,7 +95,8 @@ class AuthServiceTest {
                 emailService,
                 mobileOtpTokenRepository,
                 smsService,
-                eventPublisher
+                eventPublisher,
+                emailVerificationTokenRepository
         );
     }
 
@@ -118,16 +127,17 @@ class AuthServiceTest {
         when(passwordEncoder.encode("rawPassword")).thenReturn("encodedPassword");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        when(jwtUtil.generateToken(any(UserDetails.class))).thenReturn("jwt-token");
-
         AuthResponse response = authService.register(request);
 
         assertNotNull(response);
-        assertEquals("jwt-token", response.getToken());
+        assertNull(response.getToken());
         assertEquals(User.Role.STUDENT.name(), response.getRole());
-        assertEquals("Registration successful", response.getMessage());
+        assertEquals(Boolean.TRUE, response.getRequiresEmailVerification());
+        assertTrue(response.getMessage().contains("verify your email"));
 
         verify(passwordEncoder).encode("rawPassword");
+        verify(jwtUtil, never()).generateToken(any());
+        verify(emailVerificationTokenRepository).save(any(EmailVerificationToken.class));
     }
 
     @Test
@@ -613,7 +623,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void register_publishesUserRegisteredEventOnceForStudentAndRecruiter_andNeverOnLoginOrDuplicate() {
+    void register_publishesVerificationEventOnceForStudentAndRecruiter_andNeverOnLoginOrDuplicate() {
         RegisterRequest studentReq = new RegisterRequest();
         studentReq.setFullName("Aarav Student");
         studentReq.setEmail("AARAV@Example.com");
@@ -624,7 +634,6 @@ class AuthServiceTest {
         when(userRepository.existsByEmail("aarav@example.com")).thenReturn(false);
         when(userRepository.existsByEmailIgnoreCase("aarav@example.com")).thenReturn(false);
         when(passwordEncoder.encode(anyString())).thenReturn("encoded");
-        when(jwtUtil.generateToken(any())).thenReturn("jwt-token");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             u.setId(42L);
@@ -633,12 +642,16 @@ class AuthServiceTest {
 
         authService.register(studentReq);
 
-        ArgumentCaptor<UserRegisteredEvent> eventCaptor = ArgumentCaptor.forClass(UserRegisteredEvent.class);
+        ArgumentCaptor<VerificationEmailRequestedEvent> eventCaptor =
+                ArgumentCaptor.forClass(VerificationEmailRequestedEvent.class);
         verify(eventPublisher, times(1)).publishEvent(eventCaptor.capture());
         assertEquals(42L, eventCaptor.getValue().userId());
         assertEquals("aarav@example.com", eventCaptor.getValue().email());
         assertEquals("Aarav Student", eventCaptor.getValue().fullName());
         assertEquals(User.Role.STUDENT, eventCaptor.getValue().role());
+        assertNotNull(eventCaptor.getValue().rawToken());
+        assertFalse(eventCaptor.getValue().rawToken().isBlank());
+        assertFalse(eventCaptor.getValue().toString().contains(eventCaptor.getValue().rawToken()));
 
         clearInvocations(eventPublisher);
 
@@ -664,5 +677,29 @@ class AuthServiceTest {
         dupReq.setRole("STUDENT");
         assertThrows(IllegalArgumentException.class, () -> authService.register(dupReq));
         verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void login_whenEmailPendingVerification_throwsEmailNotVerifiedExceptionWithoutJwt() {
+        LoginRequest request = new LoginRequest();
+        request.setEmail("unverified@example.com");
+        request.setPassword("StrongPass@123");
+
+        User unverified = User.builder()
+                .id(88L)
+                .email("unverified@example.com")
+                .password("encoded")
+                .role(User.Role.STUDENT)
+                .enabled(true)
+                .emailVerified(false)
+                .build();
+
+        when(loginAttemptService.isLocked("unverified@example.com")).thenReturn(false);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(mock(Authentication.class));
+        when(userRepository.findByEmail("unverified@example.com")).thenReturn(Optional.of(unverified));
+
+        assertThrows(EmailNotVerifiedException.class, () -> authService.login(request));
+        verify(jwtUtil, never()).generateToken(any());
     }
 }

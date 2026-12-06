@@ -86,37 +86,76 @@ class AuthRuntimeTest {
         return prefix + System.nanoTime() + "@example.com";
     }
 
+    private String registerVerifiedAndLogin(String fullName, String email, String password, String role) throws Exception {
+        RegisterRequest register = new RegisterRequest();
+        register.setFullName(fullName);
+        register.setEmail(email);
+        register.setPassword(password);
+        register.setRole(role);
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(register)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.requiresEmailVerification").value(true));
+
+        com.placement.entity.User user = userRepository.findByEmail(email).orElseThrow();
+        user.setEmailVerified(true);
+        userRepository.save(user);
+
+        LoginRequest login = new LoginRequest();
+        login.setEmail(email);
+        login.setPassword(password);
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(login)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andReturn();
+        return objectMapper.readTree(loginRes.getResponse().getContentAsString()).get("token").asText();
+    }
+
     @Test
-    @DisplayName("H2: register + login + protected route works end-to-end")
+    @DisplayName("H2: register + verify + login + protected route works end-to-end")
     void registerAndLoginEndToEnd() throws Exception {
-String email = uniqueEmail("student");
+        String email = uniqueEmail("student");
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Student User");
         register.setEmail(email);
         register.setPassword("Password@123");
         register.setRole("STUDENT");
 
-        // 1. Register
-        MvcResult regResult = mockMvc.perform(post("/api/auth/register")
+        // 1. Register (returns pending verification without JWT)
+        mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(register)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
-                .andExpect(jsonPath("$.role").value("STUDENT"))
-                .andReturn();
+                .andExpect(jsonPath("$.token").doesNotExist())
+                .andExpect(jsonPath("$.requiresEmailVerification").value(true))
+                .andExpect(jsonPath("$.role").value("STUDENT"));
 
-        JsonNode regJson = objectMapper.readTree(regResult.getResponse().getContentAsString());
-        String token = regJson.get("token").asText();
-
-        // 2. Login with the token's user
+        // 2. Unverified login is blocked
         LoginRequest login = new LoginRequest();
         login.setEmail(email);
         login.setPassword("Password@123");
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(login)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+
+        // 3. Mark verified and login
+        com.placement.entity.User created = userRepository.findByEmail(email).orElseThrow();
+        created.setEmailVerified(true);
+        userRepository.save(created);
+
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(login)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty());
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andReturn();
+        String token = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("token").asText();
 
         // 3. Protected route with the JWT must be authenticated (not 401).
         mockMvc.perform(post("/api/students/profile")
@@ -240,18 +279,7 @@ RegisterRequest register = new RegisterRequest();
     @DisplayName("H2: forged Google email on removed /api/auth/google cannot authenticate STUDENT account")
     void forgedGoogleEmailCannotAuthenticateStudent() throws Exception {
         String email = uniqueEmail("forged_student");
-        RegisterRequest register = new RegisterRequest();
-        register.setFullName("Existing Student");
-        register.setEmail(email);
-        register.setPassword("Password@123");
-        register.setRole("STUDENT");
-
-        MvcResult regResult = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(register)))
-                .andExpect(status().isOk())
-                .andReturn();
-        String studentToken = objectMapper.readTree(regResult.getResponse().getContentAsString()).get("token").asText();
+        String studentToken = registerVerifiedAndLogin("Existing Student", email, "Password@123", "STUDENT");
 
         String forgedPayload = "{\"email\":\"" + email + "\",\"fullName\":\"Attacker\",\"googleId\":\"fake-sub\"}";
         mockMvc.perform(post("/api/auth/google")
@@ -673,6 +701,10 @@ RegisterRequest register = new RegisterRequest();
                         .content(objectMapper.writeValueAsString(register)))
                 .andExpect(status().isOk());
 
+        com.placement.entity.User casedUser = userRepository.findByEmail(baseEmail).orElseThrow();
+        casedUser.setEmailVerified(true);
+        userRepository.save(casedUser);
+
         // Login with uppercase email
         LoginRequest login = new LoginRequest();
         login.setEmail(baseEmail.toUpperCase());
@@ -729,20 +761,7 @@ RegisterRequest register = new RegisterRequest();
     @DisplayName("H2: STUDENT user cannot access ADMIN endpoints (returns 403 Forbidden)")
     void studentCannotAccessAdminEndpoints() throws Exception {
         String email = uniqueEmail("student_trying_admin");
-        RegisterRequest register = new RegisterRequest();
-        register.setFullName("Student Trying Admin");
-        register.setEmail(email);
-        register.setPassword("Password@123");
-        register.setRole("STUDENT");
-
-        MvcResult result = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(register)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        JsonNode regJson = objectMapper.readTree(result.getResponse().getContentAsString());
-        String studentToken = regJson.get("token").asText();
+        String studentToken = registerVerifiedAndLogin("Student Trying Admin", email, "Password@123", "STUDENT");
 
         // Attempting to access admin dashboard with STUDENT JWT
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/admin/dashboard")
@@ -753,20 +772,9 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: Account disable immediately invalidates JWT, re-enable keeps old JWT revoked, and new login succeeds")
     void disableAndReenableRevokeExistingJwtEndToEnd() throws Exception {
-        // 1. Register an enabled student
+        // 1. Register an enabled & verified student
         String studentEmail = uniqueEmail("revoke_student");
-        RegisterRequest register = new RegisterRequest();
-        register.setFullName("Revoke Student");
-        register.setEmail(studentEmail);
-        register.setPassword("Password@123");
-        register.setRole("STUDENT");
-
-        MvcResult studentReg = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(register)))
-                .andExpect(status().isOk())
-                .andReturn();
-        String oldToken = objectMapper.readTree(studentReg.getResponse().getContentAsString()).get("token").asText();
+        String oldToken = registerVerifiedAndLogin("Revoke Student", studentEmail, "Password@123", "STUDENT");
         org.junit.jupiter.api.Assertions.assertEquals(0, jwtUtil.extractTokenVersion(oldToken));
 
         // 2. Enabled user can access protected endpoint
@@ -834,18 +842,7 @@ RegisterRequest register = new RegisterRequest();
     @DisplayName("H2: Password reset invalidates previously issued JWT and new login issues updated version")
     void passwordResetInvalidatesExistingJwt() throws Exception {
         String email = uniqueEmail("pw_reset_jwt");
-        RegisterRequest register = new RegisterRequest();
-        register.setFullName("PW Reset User");
-        register.setEmail(email);
-        register.setPassword("OldPassword@123");
-        register.setRole("STUDENT");
-
-        MvcResult regResult = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(register)))
-                .andExpect(status().isOk())
-                .andReturn();
-        String oldToken = objectMapper.readTree(regResult.getResponse().getContentAsString()).get("token").asText();
+        String oldToken = registerVerifiedAndLogin("PW Reset User", email, "OldPassword@123", "STUDENT");
 
         com.placement.entity.User user = userRepository.findByEmail(email).orElseThrow();
         String rawResetToken = "reset_raw_token_" + System.nanoTime();
@@ -919,17 +916,7 @@ RegisterRequest register = new RegisterRequest();
     @DisplayName("H2: Role isolation enforced across STUDENT, RECRUITER, and ADMIN endpoints")
     void roleIsolationAcrossStudentRecruiterAndAdminEndpoints() throws Exception {
         String recruiterEmail = uniqueEmail("role_recruiter");
-        RegisterRequest recReg = new RegisterRequest();
-        recReg.setFullName("Role Recruiter");
-        recReg.setEmail(recruiterEmail);
-        recReg.setPassword("Password@123");
-        recReg.setRole("RECRUITER");
-        MvcResult recRes = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(recReg)))
-                .andExpect(status().isOk())
-                .andReturn();
-        String recruiterToken = objectMapper.readTree(recRes.getResponse().getContentAsString()).get("token").asText();
+        String recruiterToken = registerVerifiedAndLogin("Role Recruiter", recruiterEmail, "Password@123", "RECRUITER");
 
         String adminEmail = uniqueEmail("role_admin");
         com.placement.entity.User admin = com.placement.entity.User.builder()
@@ -996,17 +983,7 @@ RegisterRequest register = new RegisterRequest();
     @DisplayName("H2: Student profile DTO prevents lazy-loading 500, blocks resumeUrl overwrite, and enforces validation")
     void studentProfileSecurityAndLazyLoadingEndToEnd() throws Exception {
         String studentEmail = uniqueEmail("profile_sec_student");
-        RegisterRequest reg = new RegisterRequest();
-        reg.setFullName("Profile Student");
-        reg.setEmail(studentEmail);
-        reg.setPassword("Password@123");
-        reg.setRole("STUDENT");
-        MvcResult regRes = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(reg)))
-                .andExpect(status().isOk())
-                .andReturn();
-        String studentToken = objectMapper.readTree(regRes.getResponse().getContentAsString()).get("token").asText();
+        String studentToken = registerVerifiedAndLogin("Profile Student", studentEmail, "Password@123", "STUDENT");
 
         // 1. Upload valid PDF resume
         org.springframework.mock.web.MockMultipartFile validPdf = new org.springframework.mock.web.MockMultipartFile(
@@ -1045,17 +1022,7 @@ RegisterRequest register = new RegisterRequest();
 
         // 5. Another student cannot download this student's resume (403 Forbidden)
         String otherEmail = uniqueEmail("other_student");
-        RegisterRequest otherReg = new RegisterRequest();
-        otherReg.setFullName("Other Student");
-        otherReg.setEmail(otherEmail);
-        otherReg.setPassword("Password@123");
-        otherReg.setRole("STUDENT");
-        MvcResult otherRes = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(otherReg)))
-                .andExpect(status().isOk())
-                .andReturn();
-        String otherToken = objectMapper.readTree(otherRes.getResponse().getContentAsString()).get("token").asText();
+        String otherToken = registerVerifiedAndLogin("Other Student", otherEmail, "Password@123", "STUDENT");
 
         com.placement.entity.User studentUser = userRepository.findByEmail(studentEmail).orElseThrow();
         com.placement.entity.StudentProfile profile = studentProfileRepository.findByUser(studentUser).orElseThrow();
@@ -1078,26 +1045,10 @@ RegisterRequest register = new RegisterRequest();
     void recruiterOwnershipAndIdorProtectionEndToEnd() throws Exception {
         // Setup Recruiter A (owner) and Recruiter B (attacker)
         String recAEmail = uniqueEmail("rec_a");
-        RegisterRequest recAReg = new RegisterRequest();
-        recAReg.setFullName("Recruiter A");
-        recAReg.setEmail(recAEmail);
-        recAReg.setPassword("Password@123");
-        recAReg.setRole("RECRUITER");
-        String recAToken = objectMapper.readTree(mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(recAReg)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
+        String recAToken = registerVerifiedAndLogin("Recruiter A", recAEmail, "Password@123", "RECRUITER");
 
         String recBEmail = uniqueEmail("rec_b");
-        RegisterRequest recBReg = new RegisterRequest();
-        recBReg.setFullName("Recruiter B");
-        recBReg.setEmail(recBEmail);
-        recBReg.setPassword("Password@123");
-        recBReg.setRole("RECRUITER");
-        String recBToken = objectMapper.readTree(mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(recBReg)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
+        String recBToken = registerVerifiedAndLogin("Recruiter B", recBEmail, "Password@123", "RECRUITER");
 
         // Recruiter A creates a company
         MvcResult compRes = mockMvc.perform(post("/api/recruiters/companies")
@@ -1137,15 +1088,7 @@ RegisterRequest register = new RegisterRequest();
 
         // Student uploads resume and applies to Recruiter A's job
         String stuEmail = uniqueEmail("applicant");
-        RegisterRequest stuReg = new RegisterRequest();
-        stuReg.setFullName("Applicant Student");
-        stuReg.setEmail(stuEmail);
-        stuReg.setPassword("Password@123");
-        stuReg.setRole("STUDENT");
-        String stuToken = objectMapper.readTree(mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(stuReg)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
+        String stuToken = registerVerifiedAndLogin("Applicant Student", stuEmail, "Password@123", "STUDENT");
 
         org.springframework.mock.web.MockMultipartFile pdf = new org.springframework.mock.web.MockMultipartFile(
                 "resume", "resume.pdf", "application/pdf", "%PDF-1.7\n%%EOF\n".getBytes());
@@ -1485,17 +1428,7 @@ RegisterRequest register = new RegisterRequest();
     @DisplayName("H2: Recruiter company endpoint rejects XSS URLs and preserves empty optional URLs")
     void companyEndpointBlocksXssUrlsAndAllowsSafeOrEmptyUrls() throws Exception {
         String email = uniqueEmail("comp_url_sec");
-        RegisterRequest reg = new RegisterRequest();
-        reg.setFullName("Recruiter URL Sec");
-        reg.setEmail(email);
-        reg.setPassword("Password@123");
-        reg.setRole("RECRUITER");
-
-        String token = objectMapper.readTree(mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(reg)))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString()).get("token").asText();
+        String token = registerVerifiedAndLogin("Recruiter URL Sec", email, "Password@123", "RECRUITER");
 
         // javascript: website rejected with 400
         mockMvc.perform(post("/api/recruiters/companies")

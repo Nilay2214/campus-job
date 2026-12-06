@@ -51,6 +51,39 @@ class AuthRateLimitServiceTest {
         service.checkOtpVerifyLimit("203.0.113.5", "+919876543210");
         assertThrows(RateLimitExceededException.class,
                 () -> service.checkOtpVerifyLimit("203.0.113.6", "+919876543210"));
+
+        service.checkResendVerificationLimit("203.0.113.7", "pending@example.com");
+        RateLimitExceededException cooldownEx = assertThrows(RateLimitExceededException.class,
+                () -> service.checkResendVerificationLimit("203.0.113.7", "pending@example.com"));
+        assertTrue(cooldownEx.getRetryAfterSeconds() > 0);
+    }
+
+    @Test
+    void enforcesVerificationResendCapsAndInvalidTokenLockout() {
+        AuthRateLimitService service = new AuthRateLimitService(
+                20, 15, 20, 15,
+                10, 60,
+                5, 3, 15,
+                10, 15,
+                10, 60,
+                15, 10, 15,
+                10, 2, 60, 0,
+                10, 2, 15,
+                100
+        );
+
+        // Cooldown disabled (0s) here to test hourly email limit = 2 cleanly
+        service.checkResendVerificationLimit("203.0.113.20", "hourly@example.com");
+        service.checkResendVerificationLimit("203.0.113.20", "hourly@example.com");
+        assertThrows(RateLimitExceededException.class,
+                () -> service.checkResendVerificationLimit("203.0.113.21", "hourly@example.com"));
+
+        service.checkVerifyEmailLimit("203.0.113.30");
+        service.recordInvalidVerifyEmailAttempt("203.0.113.30");
+        service.checkVerifyEmailLimit("203.0.113.30");
+        service.recordInvalidVerifyEmailAttempt("203.0.113.30");
+        assertThrows(RateLimitExceededException.class,
+                () -> service.checkVerifyEmailLimit("203.0.113.30"));
     }
 
     @Test

@@ -44,6 +44,15 @@ public class AuthRateLimitService {
     private final int otpVerifyPhoneMaxRequests;
     private final long otpVerifyWindowMillis;
 
+    private final int resendVerificationIpMaxRequests;
+    private final int resendVerificationEmailMaxRequests;
+    private final long resendVerificationWindowMillis;
+    private final long resendVerificationCooldownMillis;
+
+    private final int verifyEmailIpMaxRequests;
+    private final int verifyEmailInvalidMaxAttempts;
+    private final long verifyEmailWindowMillis;
+
     private final int maxEntries;
     private final Map<String, WindowBucket> buckets = new ConcurrentHashMap<>();
 
@@ -72,6 +81,35 @@ public class AuthRateLimitService {
                 maxEntries);
     }
 
+    public AuthRateLimitService(
+            int loginIpMaxRequests,
+            long loginIpWindowMinutes,
+            int firebaseIpMaxRequests,
+            long firebaseIpWindowMinutes,
+            int registerIpMaxRequests,
+            long registerIpWindowMinutes,
+            int forgotPasswordIpMaxRequests,
+            int forgotPasswordEmailMaxRequests,
+            long forgotPasswordWindowMinutes,
+            int resetPasswordIpMaxRequests,
+            long resetPasswordWindowMinutes,
+            int otpRequestIpMaxRequests,
+            long otpRequestIpWindowMinutes,
+            int otpVerifyIpMaxRequests,
+            int otpVerifyPhoneMaxRequests,
+            long otpVerifyWindowMinutes,
+            int maxEntries) {
+        this(loginIpMaxRequests, loginIpWindowMinutes, firebaseIpMaxRequests, firebaseIpWindowMinutes,
+                registerIpMaxRequests, registerIpWindowMinutes,
+                forgotPasswordIpMaxRequests, forgotPasswordEmailMaxRequests, forgotPasswordWindowMinutes,
+                resetPasswordIpMaxRequests, resetPasswordWindowMinutes,
+                otpRequestIpMaxRequests, otpRequestIpWindowMinutes,
+                otpVerifyIpMaxRequests, otpVerifyPhoneMaxRequests, otpVerifyWindowMinutes,
+                10, 5, 60, 60,
+                20, 10, 15,
+                maxEntries);
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     public AuthRateLimitService(
             @Value("${app.rate-limit.login.ip-max-attempts:20}") int loginIpMaxRequests,
@@ -90,6 +128,13 @@ public class AuthRateLimitService {
             @Value("${app.rate-limit.otp-verify.ip-max-attempts:15}") int otpVerifyIpMaxRequests,
             @Value("${app.rate-limit.otp-verify.phone-max-attempts:10}") int otpVerifyPhoneMaxRequests,
             @Value("${app.rate-limit.otp-verify.window-minutes:15}") long otpVerifyWindowMinutes,
+            @Value("${app.rate-limit.resend-verification.ip-max-requests:10}") int resendVerificationIpMaxRequests,
+            @Value("${app.rate-limit.resend-verification.email-max-requests:5}") int resendVerificationEmailMaxRequests,
+            @Value("${app.rate-limit.resend-verification.window-minutes:60}") long resendVerificationWindowMinutes,
+            @Value("${app.rate-limit.resend-verification.cooldown-seconds:60}") long resendVerificationCooldownSeconds,
+            @Value("${app.rate-limit.verify-email.ip-max-requests:20}") int verifyEmailIpMaxRequests,
+            @Value("${app.rate-limit.verify-email.invalid-max-attempts:10}") int verifyEmailInvalidMaxAttempts,
+            @Value("${app.rate-limit.verify-email.window-minutes:15}") long verifyEmailWindowMinutes,
             @Value("${app.rate-limit.max-cache-entries:10000}") int maxEntries) {
         this.loginIpMaxRequests = loginIpMaxRequests;
         this.loginIpWindowMillis = TimeUnit.MINUTES.toMillis(loginIpWindowMinutes);
@@ -107,6 +152,13 @@ public class AuthRateLimitService {
         this.otpVerifyIpMaxRequests = otpVerifyIpMaxRequests;
         this.otpVerifyPhoneMaxRequests = otpVerifyPhoneMaxRequests;
         this.otpVerifyWindowMillis = TimeUnit.MINUTES.toMillis(otpVerifyWindowMinutes);
+        this.resendVerificationIpMaxRequests = resendVerificationIpMaxRequests;
+        this.resendVerificationEmailMaxRequests = resendVerificationEmailMaxRequests;
+        this.resendVerificationWindowMillis = TimeUnit.MINUTES.toMillis(resendVerificationWindowMinutes);
+        this.resendVerificationCooldownMillis = TimeUnit.SECONDS.toMillis(resendVerificationCooldownSeconds);
+        this.verifyEmailIpMaxRequests = verifyEmailIpMaxRequests;
+        this.verifyEmailInvalidMaxAttempts = verifyEmailInvalidMaxAttempts;
+        this.verifyEmailWindowMillis = TimeUnit.MINUTES.toMillis(verifyEmailWindowMinutes);
         this.maxEntries = Math.max(100, maxEntries);
     }
 
@@ -152,6 +204,68 @@ public class AuthRateLimitService {
         if (!phone.isEmpty()) {
             consumeOrThrow("otp-ver:phone:" + phone, otpVerifyPhoneMaxRequests, otpVerifyWindowMillis,
                     "Too many OTP verification attempts for this mobile number. Please try again later.");
+        }
+    }
+
+    public void checkResendVerificationLimit(String clientIp, String email) {
+        consumeOrThrow("resend-ver:ip:" + normalizeKey(clientIp),
+                resendVerificationIpMaxRequests,
+                resendVerificationWindowMillis,
+                "Too many verification email requests from this network. Please try again later.");
+        String normalizedEmail = normalizeKey(email);
+        if (!normalizedEmail.isEmpty()) {
+            consumeOrThrow("resend-ver:cooldown:" + normalizedEmail,
+                    1,
+                    resendVerificationCooldownMillis,
+                    "Please wait before requesting another verification email.");
+            consumeOrThrow("resend-ver:email:" + normalizedEmail,
+                    resendVerificationEmailMaxRequests,
+                    resendVerificationWindowMillis,
+                    "Maximum verification email requests reached for this address. Please try again later.");
+        }
+    }
+
+    public void checkVerifyEmailLimit(String clientIp) {
+        String ipKey = normalizeKey(clientIp);
+        assertWithinLimit("verify-ver:invalid:ip:" + ipKey, verifyEmailInvalidMaxAttempts,
+                "Too many invalid verification attempts. Please try again later.");
+        consumeOrThrow("verify-ver:ip:" + ipKey,
+                verifyEmailIpMaxRequests,
+                verifyEmailWindowMillis,
+                "Too many email verification attempts from this network. Please try again later.");
+    }
+
+    public void recordInvalidVerifyEmailAttempt(String clientIp) {
+        String key = "verify-ver:invalid:ip:" + normalizeKey(clientIp);
+        if (verifyEmailInvalidMaxAttempts <= 0 || verifyEmailWindowMillis <= 0) {
+            return;
+        }
+        long now = Instant.now().toEpochMilli();
+        ensureCapacity(now);
+        WindowBucket bucket = buckets.computeIfAbsent(key, k -> new WindowBucket(now, verifyEmailWindowMillis));
+        synchronized (bucket) {
+            if (bucket.expiresAt <= now) {
+                bucket.count = 0;
+                bucket.expiresAt = now + verifyEmailWindowMillis;
+            }
+            bucket.count += 1;
+        }
+    }
+
+    private void assertWithinLimit(String key, int limit, String message) {
+        if (limit <= 0) {
+            return;
+        }
+        WindowBucket bucket = buckets.get(key);
+        if (bucket == null) {
+            return;
+        }
+        long now = Instant.now().toEpochMilli();
+        synchronized (bucket) {
+            if (bucket.expiresAt > now && bucket.count >= limit) {
+                long retryAfterSeconds = Math.max(1L, (bucket.expiresAt - now + 999L) / 1000L);
+                throw new RateLimitExceededException(message, retryAfterSeconds);
+            }
         }
     }
 

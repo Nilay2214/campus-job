@@ -4,7 +4,9 @@ import com.placement.dto.AuthResponse;
 import com.placement.dto.ForgotPasswordRequest;
 import com.placement.dto.LoginRequest;
 import com.placement.dto.RegisterRequest;
+import com.placement.dto.ResendVerificationRequest;
 import com.placement.dto.ResetPasswordRequest;
+import com.placement.dto.VerifyEmailRequest;
 import com.placement.security.ClientIpResolver;
 import com.placement.service.AuthRateLimitService;
 import com.placement.service.AuthService;
@@ -215,6 +217,43 @@ public class AuthController {
             HttpServletRequest httpRequest) {
         authRateLimitService.checkResetPasswordIpLimit(clientIpResolver.resolve(httpRequest));
         String message = authService.resetPassword(request.getToken(), request.getNewPassword());
+        return ResponseEntity.ok(java.util.Map.of("message", message));
+    }
+
+    @PostMapping("/verify-email")
+    @Operation(
+            summary = "Verify a registered email address",
+            description = "Validates a single-use verification token sent during registration, marks the user verified, " +
+                          "and dispatches the welcome email asynchronously. Does not issue a JWT."
+    )
+    public ResponseEntity<Object> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request,
+            HttpServletRequest httpRequest) {
+        String clientIp = clientIpResolver.resolve(httpRequest);
+        authRateLimitService.checkVerifyEmailLimit(clientIp);
+        try {
+            String message = authService.verifyEmail(request.getToken());
+            return ResponseEntity.ok(java.util.Map.of(
+                    "message", message,
+                    "verified", true
+            ));
+        } catch (IllegalArgumentException ex) {
+            authRateLimitService.recordInvalidVerifyEmailAttempt(clientIp);
+            throw ex;
+        }
+    }
+
+    @PostMapping("/resend-verification")
+    @Operation(
+            summary = "Resend email verification link",
+            description = "Sends a fresh email verification link if the email belongs to an unverified Student or Recruiter account. " +
+                          "Always returns a generic message to prevent account enumeration."
+    )
+    public ResponseEntity<Object> resendVerification(
+            @Valid @RequestBody ResendVerificationRequest request,
+            HttpServletRequest httpRequest) {
+        authRateLimitService.checkResendVerificationLimit(clientIpResolver.resolve(httpRequest), request.getEmail());
+        String message = authService.resendVerification(request.getEmail());
         return ResponseEntity.ok(java.util.Map.of("message", message));
     }
 }

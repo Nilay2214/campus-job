@@ -15,7 +15,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -40,8 +42,8 @@ class AuthServiceTest {
     @InjectMocks
     private AuthService authService;
 
-@Test
-    void registerShouldCreateToken() {
+    @Test
+    void registerShouldRequireEmailVerificationAndNotIssueJwt() {
         RegisterRequest request = new RegisterRequest();
         request.setEmail("student@example.com");
         request.setPassword("password123");
@@ -50,10 +52,11 @@ class AuthServiceTest {
         when(loginAttemptService.isRegistrationAllowed(any())).thenReturn(true);
         when(userRepository.existsByEmail(any())).thenReturn(false);
         when(passwordEncoder.encode(any())).thenReturn("encoded");
-        when(jwtUtil.generateToken(any())).thenReturn("jwt-token");
 
         var response = authService.register(request);
-        assertNotNull(response.getToken());
+        assertNull(response.getToken());
+        assertEquals("STUDENT", response.getRole());
+        assertEquals(Boolean.TRUE, response.getRequiresEmailVerification());
     }
 
     @Test

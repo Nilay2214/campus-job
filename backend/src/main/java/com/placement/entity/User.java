@@ -48,6 +48,13 @@ public class User {
     @Builder.Default
     private boolean enabled = false;
 
+    /**
+     * Nullable intentional tri-state for zero-downtime compatibility with existing TiDB users:
+     * NULL = legacy user treated as verified, TRUE = verified, FALSE = pending email verification.
+     */
+    @Column(name = "email_verified")
+    private Boolean emailVerified;
+
     @Column(name = "token_version", nullable = false, columnDefinition = "INTEGER NOT NULL DEFAULT 0")
     @Builder.Default
     @JsonIgnore
@@ -68,6 +75,14 @@ public class User {
 
     public void incrementTokenVersion() {
         this.tokenVersion = (this.tokenVersion == null ? 0 : this.tokenVersion) + 1;
+    }
+
+    public boolean isEmailVerificationPending() {
+        return Boolean.FALSE.equals(this.emailVerified);
+    }
+
+    public boolean isEmailEffectivelyVerified() {
+        return !Boolean.FALSE.equals(this.emailVerified);
     }
 
     @Override

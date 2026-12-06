@@ -42,6 +42,14 @@ class EmailTemplateServiceTest {
         assertTrue(verify.plainTextBody().contains("60 minutes"));
         assertTrue(verify.htmlBody().contains("Verify Email Address"));
 
+        EmailContent verify24h = service.emailVerification("Aarav <script>Sharma</script>", "https://campus-job-amber.vercel.app/verify-email?token=tok24", 1440);
+        assertEquals("Verify Your CampusJobs Email Address", verify24h.subject());
+        assertTrue(verify24h.plainTextBody().contains("24 hours"));
+        assertTrue(verify24h.plainTextBody().contains("did not create a CampusJobs account"));
+        assertFalse(verify24h.htmlBody().contains("<script>"));
+        assertTrue(verify24h.htmlBody().contains("#2563EB"));
+        assertTrue(verify24h.htmlBody().contains("#F8FAFC"));
+
         EmailContent applied = service.applicationSubmitted("Aarav", "Backend Engineer", "Acme Corp", "https://campus-job-amber.vercel.app/applications");
         assertEquals("Application Submitted: Backend Engineer", applied.subject());
         assertTrue(applied.htmlBody().contains("Acme Corp"));

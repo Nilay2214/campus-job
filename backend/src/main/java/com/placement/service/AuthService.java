@@ -5,13 +5,18 @@ import com.placement.config.JwtUtil;
 import com.placement.dto.AuthResponse;
 import com.placement.dto.LoginRequest;
 import com.placement.dto.RegisterRequest;
+import com.placement.entity.EmailVerificationToken;
 import com.placement.entity.MobileOtpToken;
 import com.placement.entity.PasswordResetToken;
 import com.placement.entity.User;
+import com.placement.event.UserEmailVerifiedEvent;
 import com.placement.event.UserRegisteredEvent;
+import com.placement.event.VerificationEmailRequestedEvent;
+import com.placement.exception.EmailNotVerifiedException;
 import com.placement.exception.InvalidOtpException;
 import com.placement.exception.RateLimitExceededException;
 import com.placement.exception.ServiceUnavailableException;
+import com.placement.repository.EmailVerificationTokenRepository;
 import com.placement.repository.MobileOtpTokenRepository;
 import com.placement.repository.PasswordResetTokenRepository;
 import com.placement.repository.UserRepository;
@@ -36,6 +41,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.List;
 
 @Service
@@ -52,9 +58,10 @@ public class AuthService {
     private final MobileOtpTokenRepository mobileOtpTokenRepository;
     private final SmsService smsService;
     private final ApplicationEventPublisher eventPublisher;
+    private final EmailVerificationTokenRepository emailVerificationTokenRepository;
 
     /**
-     * Backward-compatible constructor for unit tests that do not supply an event publisher.
+     * Backward-compatible constructors for unit tests.
      */
     public AuthService(
             UserRepository userRepository,
@@ -77,6 +84,34 @@ public class AuthService {
                 emailService,
                 mobileOtpTokenRepository,
                 smsService,
+                null,
+                null
+        );
+    }
+
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtUtil jwtUtil,
+            LoginAttemptService loginAttemptService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            EmailService emailService,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            SmsService smsService,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        this(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtUtil,
+                loginAttemptService,
+                passwordResetTokenRepository,
+                emailService,
+                mobileOtpTokenRepository,
+                smsService,
+                eventPublisher,
                 null
         );
     }
@@ -92,7 +127,8 @@ public class AuthService {
             EmailService emailService,
             MobileOtpTokenRepository mobileOtpTokenRepository,
             SmsService smsService,
-            ApplicationEventPublisher eventPublisher
+            ApplicationEventPublisher eventPublisher,
+            EmailVerificationTokenRepository emailVerificationTokenRepository
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -104,12 +140,16 @@ public class AuthService {
         this.mobileOtpTokenRepository = mobileOtpTokenRepository;
         this.smsService = smsService;
         this.eventPublisher = eventPublisher;
+        this.emailVerificationTokenRepository = emailVerificationTokenRepository;
     }
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     @Value("${app.password-reset.token-ttl-minutes:30}")
     private int tokenTtlMinutes = 30;
+
+    @Value("${app.email-verification.token-ttl-hours:24}")
+    private int emailVerificationTtlHours = 24;
 
     @Value("${app.frontend-url:http://localhost:3000}")
     private String frontendUrl = "http://localhost:3000";
@@ -157,15 +197,19 @@ public class AuthService {
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(User.Role.valueOf(requestedRole))
                 .enabled(true)
+                .emailVerified(false)
                 .build();
 
         User persisted = userRepository.save(user);
         User targetUser = persisted != null ? persisted : user;
-        publishWelcomeEventIfEligible(targetUser);
-        UserDetails userDetails = AppUserDetails.from(targetUser);
+        issueAndPublishVerificationEmail(targetUser);
 
-        String token = jwtUtil.generateToken(userDetails);
-        return AuthResponse.builder().token(token).role(targetUser.getRole().name()).message("Registration successful").build();
+        return AuthResponse.builder()
+                .token(null)
+                .role(targetUser.getRole().name())
+                .requiresEmailVerification(true)
+                .message("Registration successful. Please verify your email address before signing in.")
+                .build();
     }
 
     public AuthResponse login(LoginRequest request) {
@@ -191,10 +235,19 @@ public class AuthService {
             User user = userRepository.findByEmail(email)
                     .or(() -> userRepository.findByEmailIgnoreCase(email))
                     .orElseThrow();
+            if (user.isEmailVerificationPending()) {
+                throw new EmailNotVerifiedException(
+                        "Please verify your email address before signing in. You can request a new verification email.");
+            }
             UserDetails userDetails = AppUserDetails.from(user);
 
             String token = jwtUtil.generateToken(userDetails);
-            return AuthResponse.builder().token(token).role(user.getRole().name()).message("Login successful").build();
+            return AuthResponse.builder()
+                    .token(token)
+                    .role(user.getRole().name())
+                    .requiresEmailVerification(false)
+                    .message("Login successful")
+                    .build();
         } catch (AuthenticationException ex) {
             loginAttemptService.onFailedAttempt(email);
             throw ex;
@@ -220,18 +273,30 @@ public class AuthService {
                 throw new DisabledException("Account is disabled. Please contact administrator.");
             }
             // Preserve existing role (STUDENT, RECRUITER, ADMIN). Never overwrite.
+            boolean changed = false;
             if ((user.getFullName() == null || user.getFullName().isBlank()) && fullName != null && !fullName.isBlank()) {
                 user.setFullName(fullName.trim());
+                changed = true;
+            }
+            if (user.isEmailVerificationPending()) {
+                user.setEmailVerified(true);
+                changed = true;
+                if (emailVerificationTokenRepository != null && user.getId() != null) {
+                    emailVerificationTokenRepository.invalidateAllUnusedForUser(user.getId());
+                }
+            }
+            if (changed) {
                 userRepository.save(user);
             }
         } else {
-            // New user: default to STUDENT, never ADMIN
+            // New verified Google user: default to STUDENT, never ADMIN
             user = User.builder()
                     .email(normalizedEmail)
                     .fullName((fullName != null && !fullName.isBlank()) ? fullName.trim() : "Google User")
                     .password(passwordEncoder.encode(generateSecureToken()))
                     .role(User.Role.STUDENT)
                     .enabled(true)
+                    .emailVerified(true)
                     .build();
             User persisted = userRepository.save(user);
             user = persisted != null ? persisted : user;
@@ -244,8 +309,141 @@ public class AuthService {
         return AuthResponse.builder()
                 .token(token)
                 .role(user.getRole().name())
+                .requiresEmailVerification(false)
                 .message("Google authentication successful")
                 .build();
+    }
+
+    /**
+     * Verify a student/recruiter email address using a single-use token, marking the account verified
+     * and dispatching the role-specific welcome email once after commit.
+     */
+    public String verifyEmail(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw new IllegalArgumentException("Verification token is required.");
+        }
+        if (emailVerificationTokenRepository == null) {
+            throw new IllegalStateException("Email verification token storage is not configured.");
+        }
+
+        String tokenHash = sha256(rawToken.trim());
+        LocalDateTime now = LocalDateTime.now();
+
+        EmailVerificationToken token = emailVerificationTokenRepository.findByTokenHashForUpdate(tokenHash)
+                .orElse(null);
+
+        if (token == null) {
+            throw new IllegalArgumentException("Invalid or expired verification token.");
+        }
+        if (token.isUsed()) {
+            throw new IllegalArgumentException(
+                    "This verification link has already been used. Please sign in or request a new verification email.");
+        }
+        if (token.getExpiry() == null || !token.getExpiry().isAfter(now)) {
+            throw new IllegalArgumentException(
+                    "This verification link has expired. Please request a new verification email.");
+        }
+
+        int consumed = emailVerificationTokenRepository.consumeValidToken(tokenHash, now);
+        if (consumed != 1) {
+            throw new IllegalArgumentException(
+                    "This verification link has already been used or has expired.");
+        }
+
+        Long userId = token.getUser() != null ? token.getUser().getId() : null;
+        User user = userId != null
+                ? userRepository.findById(userId).orElseThrow(() -> new IllegalArgumentException("Invalid or expired verification token."))
+                : token.getUser();
+        if (user == null) {
+            throw new IllegalArgumentException("Invalid or expired verification token.");
+        }
+
+        boolean transitionedFromPending = user.isEmailVerificationPending();
+        if (transitionedFromPending) {
+            user.setEmailVerified(true);
+            userRepository.save(user);
+        }
+        if (user.getId() != null) {
+            emailVerificationTokenRepository.invalidateAllUnusedForUser(user.getId());
+        }
+        if (transitionedFromPending) {
+            publishEmailVerifiedWelcomeEventIfEligible(user);
+        }
+
+        return "Your email address has been verified successfully. You can now log in.";
+    }
+
+    /**
+     * Resend an email verification link for pending STUDENT/RECRUITER accounts using an anti-enumeration response.
+     */
+    public String resendVerification(String emailAddress) {
+        final String genericMessage =
+                "If an account requires email verification, a verification email has been sent.";
+        String email = emailAddress == null ? "" : emailAddress.trim().toLowerCase();
+        if (email.isBlank()) {
+            return genericMessage;
+        }
+
+        userRepository.findByEmail(email)
+                .or(() -> userRepository.findByEmailIgnoreCase(email))
+                .filter(User::isEnabled)
+                .filter(User::isEmailVerificationPending)
+                .filter(u -> WelcomeEmailEventListener.isSupportedAccount(u.getRole(), u.getEmail()))
+                .ifPresent(this::issueAndPublishVerificationEmail);
+
+        return genericMessage;
+    }
+
+    private void issueAndPublishVerificationEmail(User user) {
+        if (user == null || !WelcomeEmailEventListener.isSupportedAccount(user.getRole(), user.getEmail())) {
+            return;
+        }
+        String normalizedEmail = user.getEmail().trim().toLowerCase();
+        String rawToken = generateVerificationRawToken();
+        if (emailVerificationTokenRepository != null) {
+            if (user.getId() != null) {
+                emailVerificationTokenRepository.invalidateAllUnusedForUser(user.getId());
+            }
+            int ttlHours = Math.max(1, emailVerificationTtlHours);
+            EmailVerificationToken tokenEntity = EmailVerificationToken.builder()
+                    .tokenHash(sha256(rawToken))
+                    .user(user)
+                    .expiry(LocalDateTime.now().plusHours(ttlHours))
+                    .used(false)
+                    .build();
+            emailVerificationTokenRepository.save(tokenEntity);
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new VerificationEmailRequestedEvent(
+                    user.getId(),
+                    normalizedEmail,
+                    user.getFullName(),
+                    user.getRole(),
+                    rawToken,
+                    Math.max(1, emailVerificationTtlHours)
+            ));
+        }
+    }
+
+    private void publishEmailVerifiedWelcomeEventIfEligible(User user) {
+        if (eventPublisher == null || user == null) {
+            return;
+        }
+        if (!WelcomeEmailEventListener.isSupportedAccount(user.getRole(), user.getEmail())) {
+            return;
+        }
+        eventPublisher.publishEvent(new UserEmailVerifiedEvent(
+                user.getId(),
+                user.getEmail().trim().toLowerCase(),
+                user.getFullName(),
+                user.getRole()
+        ));
+    }
+
+    private String generateVerificationRawToken() {
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private void publishWelcomeEventIfEligible(User user) {

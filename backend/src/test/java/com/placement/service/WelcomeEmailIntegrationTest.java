@@ -110,8 +110,31 @@ class WelcomeEmailIntegrationTest {
         return sb.toString();
     }
 
+    private String extractBodyText(Object content) throws Exception {
+        if (content instanceof String text) {
+            return text;
+        }
+        if (content instanceof jakarta.mail.Multipart mp) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < mp.getCount(); i++) {
+                sb.append(extractBodyText(mp.getBodyPart(i).getContent())).append('\n');
+            }
+            return sb.toString();
+        }
+        return String.valueOf(content);
+    }
+
+    private String extractVerificationToken(MimeMessage message) throws Exception {
+        String text = extractBodyText(message.getContent());
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("https://campus-job-amber\\.vercel\\.app/verify-email\\?token=([A-Za-z0-9_-]+)")
+                .matcher(text);
+        assertTrue(matcher.find(), "Verification email must include verification link token");
+        return matcher.group(1);
+    }
+
     @Test
-    void studentRegistration_triggersExactlyOneStudentWelcomeEmail_andLoginDoesNot() throws Exception {
+    void studentRegistration_triggersExactlyOneStudentWelcomeEmailAfterVerification_andLoginDoesNot() throws Exception {
         String email = uniqueEmail("welcomestudent");
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Aarav Sharma");
@@ -124,7 +147,20 @@ class WelcomeEmailIntegrationTest {
                         .content(objectMapper.writeValueAsString(register)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("STUDENT"))
-                .andExpect(jsonPath("$.message").value("Registration successful"));
+                .andExpect(jsonPath("$.requiresEmailVerification").value(true));
+
+        ArgumentCaptor<MimeMessage> verifyCaptor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender, timeout(3000).times(1)).send(verifyCaptor.capture());
+        verify(emailTemplateService, never()).welcome(any(), any(), any());
+        String rawToken = extractVerificationToken(verifyCaptor.getValue());
+
+        clearInvocations(mailSender, emailTemplateService);
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + rawToken + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
 
         ArgumentCaptor<MimeMessage> mimeCaptor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender, timeout(3000).times(1)).send(mimeCaptor.capture());
@@ -152,7 +188,7 @@ class WelcomeEmailIntegrationTest {
     }
 
     @Test
-    void recruiterRegistration_triggersExactlyOneRecruiterWelcomeEmail_andLoginDoesNot() throws Exception {
+    void recruiterRegistration_triggersExactlyOneRecruiterWelcomeEmailAfterVerification_andLoginDoesNot() throws Exception {
         String email = uniqueEmail("welcomerecruiter");
         RegisterRequest register = new RegisterRequest();
         register.setFullName("Priya Nair");
@@ -165,7 +201,20 @@ class WelcomeEmailIntegrationTest {
                         .content(objectMapper.writeValueAsString(register)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("RECRUITER"))
-                .andExpect(jsonPath("$.message").value("Registration successful"));
+                .andExpect(jsonPath("$.requiresEmailVerification").value(true));
+
+        ArgumentCaptor<MimeMessage> verifyCaptor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender, timeout(3000).times(1)).send(verifyCaptor.capture());
+        verify(emailTemplateService, never()).welcome(any(), any(), any());
+        String rawToken = extractVerificationToken(verifyCaptor.getValue());
+
+        clearInvocations(mailSender, emailTemplateService);
+
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + rawToken + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
 
         ArgumentCaptor<MimeMessage> mimeCaptor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender, timeout(3000).times(1)).send(mimeCaptor.capture());
@@ -289,7 +338,7 @@ class WelcomeEmailIntegrationTest {
                 .when(mailSender).send(any(MimeMessage.class));
 
         Logger emailLogger = (Logger) LoggerFactory.getLogger(EmailService.class);
-        Logger listenerLogger = (Logger) LoggerFactory.getLogger(WelcomeEmailEventListener.class);
+        Logger listenerLogger = (Logger) LoggerFactory.getLogger(EmailVerificationEventListener.class);
         ListAppender<ILoggingEvent> emailAppender = new ListAppender<>();
         ListAppender<ILoggingEvent> listenerAppender = new ListAppender<>();
         emailAppender.start();
@@ -309,15 +358,14 @@ class WelcomeEmailIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.token").isNotEmpty())
-                    .andExpect(jsonPath("$.message").value("Registration successful"));
+                    .andExpect(jsonPath("$.requiresEmailVerification").value(true));
 
             assertTrue(userRepository.existsByEmail(email));
             verify(mailSender, timeout(3000).times(1)).send(any(MimeMessage.class));
 
             // Allow async future whenComplete callback to record failure log cleanly
             verify(emailTemplateService, timeout(3000).times(1))
-                    .welcome(eq("Resilient Student"), eq("Student"), any());
+                    .emailVerification(eq("Resilient Student"), any(), anyInt());
             Thread.sleep(150);
 
             String combinedLogs = emailAppender.list.stream()

@@ -9,6 +9,16 @@ export const validateEmail = (value) => {
   return '';
 };
 
+export const maskEmailForDisplay = (email) => {
+  const trimmed = (email || '').trim();
+  const atIndex = trimmed.indexOf('@');
+  if (atIndex < 0) return '';
+  const local = trimmed.slice(0, atIndex);
+  const domain = trimmed.slice(atIndex);
+  if (local.length <= 2) return `***${domain}`;
+  return `${local.slice(0, 2)}***${domain}`;
+};
+
 export const validatePasswordRules = (password = '') => {
   const byteLength = utf8ByteLength(password);
   const hasContent = Boolean(password.trim());

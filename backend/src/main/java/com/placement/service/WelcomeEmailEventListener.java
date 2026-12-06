@@ -1,6 +1,7 @@
 package com.placement.service;
 
 import com.placement.entity.User;
+import com.placement.event.UserEmailVerifiedEvent;
 import com.placement.event.UserRegisteredEvent;
 import com.placement.service.EmailService.EmailDeliveryResult;
 import org.slf4j.Logger;
@@ -40,6 +41,19 @@ public class WelcomeEmailEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onUserRegistered(UserRegisteredEvent event) {
         dispatchWelcomeEmail(event);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onUserEmailVerified(UserEmailVerifiedEvent event) {
+        if (event == null) {
+            return;
+        }
+        dispatchWelcomeEmail(new UserRegisteredEvent(
+                event.userId(),
+                event.email(),
+                event.fullName(),
+                event.role()
+        ));
     }
 
     /**
@@ -85,20 +99,21 @@ public class WelcomeEmailEventListener {
     }
 
     public boolean isEligibleForWelcomeEmail(UserRegisteredEvent event) {
-        if (event == null || event.role() == null) {
-            return false;
-        }
-        if (event.role() != User.Role.STUDENT && event.role() != User.Role.RECRUITER) {
-            return false;
-        }
-        if (event.email() == null || event.email().isBlank()) {
+        if (event == null || !isSupportedAccount(event.role(), event.email())) {
             return false;
         }
         String normalizedEmail = event.email().trim().toLowerCase();
-        if (normalizedEmail.endsWith(SYNTHETIC_PHONE_EMAIL_DOMAIN)) {
+        return emailService != null && emailService.isValidRecipientEmail(normalizedEmail);
+    }
+
+    public static boolean isSupportedAccount(User.Role role, String email) {
+        if (role != User.Role.STUDENT && role != User.Role.RECRUITER) {
             return false;
         }
-        return emailService != null && emailService.isValidRecipientEmail(normalizedEmail);
+        if (email == null || email.isBlank()) {
+            return false;
+        }
+        return !email.trim().toLowerCase().endsWith(SYNTHETIC_PHONE_EMAIL_DOMAIN);
     }
 
     public static String toRoleLabel(User.Role role) {

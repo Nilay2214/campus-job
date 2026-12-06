@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { firebaseAuth, googleProvider, isFirebaseConfigured } from '../firebase';
 import AuthShell from '../components/auth/AuthShell';
 import PasswordInput from '../components/auth/PasswordInput';
+import ResendVerificationForm from '../components/auth/ResendVerificationForm';
 import Alert from '../components/ui/Alert';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
@@ -62,6 +63,7 @@ const LoginPage = () => {
   // Inline validation & feedback
   const [fieldErrors, setFieldErrors] = useState({});
   const [formAlert, setFormAlert] = useState(null); // { variant, message }
+  const [emailVerificationRequired, setEmailVerificationRequired] = useState(false);
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -104,6 +106,7 @@ const LoginPage = () => {
     setAuthMethod(method);
     setFieldErrors({});
     setFormAlert(null);
+    setEmailVerificationRequired(false);
     if (method === 'email') {
       setOtpSent(false);
     }
@@ -161,6 +164,7 @@ const LoginPage = () => {
     e.preventDefault();
     if (isBusy) return;
     setFormAlert(null);
+    setEmailVerificationRequired(false);
 
     const emailErr = validateEmail(email);
     const passwordErr = password ? '' : 'Password is required.';
@@ -173,14 +177,27 @@ const LoginPage = () => {
     try {
       const cleanEmail = email.trim();
       const response = await api.post('/api/auth/login', { email: cleanEmail, password });
-      const { token, role } = response.data;
+      const { token, role } = response.data || {};
+      if (!token) {
+        setEmailVerificationRequired(true);
+        setFormAlert({
+          variant: 'warning',
+          message: 'Please verify your email address before signing in.',
+        });
+        return;
+      }
       login(token, role, { email: cleanEmail, role });
       toast.success('Welcome back!');
       handleRoleRedirect(role);
     } catch (error) {
       const status = error?.status ?? error?.response?.status;
+      const needsVerification =
+        status === 403 &&
+        (error?.details?.code === 'EMAIL_NOT_VERIFIED' ||
+          error?.details?.requiresEmailVerification);
+      setEmailVerificationRequired(Boolean(needsVerification));
       setFormAlert({
-        variant: status === 429 ? 'warning' : 'danger',
+        variant: status === 429 || needsVerification ? 'warning' : 'danger',
         message: extractAuthErrorMessage(error, 'Invalid email or password'),
       });
     } finally {
@@ -264,6 +281,29 @@ const LoginPage = () => {
         <Alert variant={formAlert.variant} className="mb-5">
           {formAlert.message}
         </Alert>
+      ) : null}
+
+      {emailVerificationRequired ? (
+        <div className="mb-5 rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
+          <p className="text-xs font-medium text-[#0F172A]">
+            Need a new verification link for your account?
+          </p>
+          <ResendVerificationForm
+            initialEmail={email.trim()}
+            allowMaskedSummary
+            compact
+            buttonLabel="Resend Verification Email"
+          />
+          <div className="text-right">
+            <Link
+              to="/verify-email-pending"
+              state={{ email: email.trim() }}
+              className="text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8]"
+            >
+              View verification instructions
+            </Link>
+          </div>
+        </div>
       ) : null}
 
       {/* Google Sign-In Button (Firebase Auth) */}

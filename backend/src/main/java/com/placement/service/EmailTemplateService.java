@@ -139,35 +139,42 @@ public class EmailTemplateService {
     }
 
     /**
-     * Email verification template (prepared for future verification workflow).
+     * Email verification template dispatched upon new Student/Recruiter registration or resend.
      */
     public EmailContent emailVerification(String fullName, String verificationLink, int expirationMinutes) {
         String displayName = fallbackText(fullName, "there");
         String safeUrl = sanitizeHttpUrl(verificationLink);
         int ttl = Math.max(1, expirationMinutes);
+        String ttlLabel = (ttl >= 120 && ttl % 60 == 0) ? (ttl / 60) + " hours" : ttl + " minutes";
         String subject = "Verify Your CampusJobs Email Address";
 
         String plainText = "Hello " + displayName + ",\n\n"
-                + "Please verify your email address to activate all CampusJobs features:\n"
-                + (verificationLink == null ? "" : verificationLink.trim()) + "\n\n"
-                + "This verification link expires in " + ttl + " minutes.\n\n"
+                + "Welcome to CampusJobs! Confirming your email address helps keep your account secure and ensures we can reach you with important updates.\n\n"
+                + "Please verify your email address before signing in:\n"
+                + (!safeUrl.isEmpty() ? safeUrl : (verificationLink == null ? "" : verificationLink.trim())) + "\n\n"
+                + "This verification link expires in " + ttlLabel + " and can only be used once.\n"
+                + "If this link expires, visit the CampusJobs login or verification page to request a new verification email.\n\n"
+                + "Security notice: If you did not create a CampusJobs account, you can safely ignore this email—no account access will be granted without verification.\n\n"
                 + "Regards,\nCampusJobs Team\n";
 
         String bodyHtml = "<p style=\"margin:0 0 16px 0;\">Hello " + escapeHtml(displayName) + ",</p>"
-                + "<p style=\"margin:0 0 16px 0;\">Please verify your email address to finish securing your CampusJobs account.</p>"
+                + "<p style=\"margin:0 0 16px 0;\">Welcome to <strong>CampusJobs</strong>! Please verify that you own this email address so we can activate your sign-in access and keep your account secure.</p>"
                 + actionButtonHtml(safeUrl, "Verify Email Address")
-                + "<p style=\"margin:16px 0;font-size:13px;color:#64748B;\">This link expires in <strong>"
-                + ttl + " minutes</strong>.</p>"
+                + "<p style=\"margin:16px 0;font-size:13px;color:#64748B;\">This verification link expires in <strong>"
+                + escapeHtml(ttlLabel) + "</strong> and can only be used once. If it expires, you can request a fresh verification link from the CampusJobs sign-in page.</p>"
                 + (!safeUrl.isEmpty()
-                    ? "<p style=\"margin:0;word-break:break-all;font-size:12px;color:#2563EB;\">"
+                    ? "<p style=\"margin:0 0 16px 0;word-break:break-all;font-size:12px;color:#2563EB;\">"
                         + escapeHtml(safeUrl) + "</p>"
-                    : "");
+                    : "")
+                + "<div style=\"margin:16px 0 0 0;padding:12px 16px;border-radius:8px;background-color:#F8FAFC;border:1px solid #E2E8F0;font-size:12px;color:#64748B;\">"
+                + "<strong style=\"color:#0F172A;\">Security note:</strong> If you did not create a CampusJobs account, you can safely ignore this email. No account access is granted without email verification."
+                + "</div>";
 
         return new EmailContent(
                 "email-verification",
                 subject,
                 plainText,
-                wrapLayout("Verify Your Email", bodyHtml)
+                wrapLayout("Verify Your Email Address", bodyHtml)
         );
     }
 

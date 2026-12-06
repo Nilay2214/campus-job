@@ -130,6 +130,18 @@ public class GlobalExceptionHandler {
                 ));
     }
 
+    @ExceptionHandler(EmailNotVerifiedException.class)
+    public ResponseEntity<Map<String, Object>> handleEmailNotVerified(EmailNotVerifiedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of(
+                        "error", ex.getMessage() != null
+                                ? ex.getMessage()
+                                : "Please verify your email address before signing in.",
+                        "code", "EMAIL_NOT_VERIFIED",
+                        "requiresEmailVerification", true
+                ));
+    }
+
     @ExceptionHandler(ServiceUnavailableException.class)
     public ResponseEntity<Map<String, String>> handleServiceUnavailable(ServiceUnavailableException ex) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)

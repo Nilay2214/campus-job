@@ -97,7 +97,18 @@ const RegisterPage = () => {
         password,
         role,
       });
-      const { token, role: assignedRole } = response.data;
+      const { token, role: assignedRole, requiresEmailVerification } = response.data || {};
+      if (requiresEmailVerification || !token) {
+        toast.success('Account created! Please check your email to verify your account.');
+        navigate('/verify-email-pending', {
+          replace: true,
+          state: {
+            email: cleanEmail,
+            role: assignedRole || role,
+          },
+        });
+        return;
+      }
       login(token, assignedRole, { fullName: cleanName, email: cleanEmail, role: assignedRole });
       toast.success('Account created successfully!');
       if (assignedRole === 'RECRUITER') {

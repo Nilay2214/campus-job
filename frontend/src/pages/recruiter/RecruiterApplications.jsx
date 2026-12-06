@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   ArrowLeft,
@@ -55,9 +55,12 @@ const ApplicationStatusBadge = ({ status }) => {
   );
 };
 
+const VALID_STATUS_VALUES = ['PENDING', 'SHORTLISTED', 'SELECTED', 'REJECTED'];
+
 const RecruiterApplications = () => {
   const navigate = useNavigate();
   const { jobId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -65,9 +68,32 @@ const RecruiterApplications = () => {
 
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
-  const [status, setStatus] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
   const [resumeLoadingId, setResumeLoadingId] = useState(null);
+
+  const status = useMemo(() => {
+    const raw = String(searchParams.get('status') ?? '').trim().toUpperCase();
+    return VALID_STATUS_VALUES.includes(raw) ? raw : '';
+  }, [searchParams]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [status]);
+
+  const handleStatusChange = useCallback(
+    (nextStatus) => {
+      const normalized = String(nextStatus ?? '').trim().toUpperCase();
+      const next = new URLSearchParams(searchParams);
+      if (VALID_STATUS_VALUES.includes(normalized)) {
+        next.set('status', normalized);
+      } else {
+        next.delete('status');
+      }
+      setSearchParams(next);
+      setPage(0);
+    },
+    [searchParams, setSearchParams]
+  );
 
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
@@ -220,10 +246,7 @@ const RecruiterApplications = () => {
             id="status"
             label="Filter by Status"
             value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(0);
-            }}
+            onChange={(e) => handleStatusChange(e.target.value)}
             aria-label="Filter status"
             className="min-h-[44px]"
           >

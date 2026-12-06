@@ -165,6 +165,12 @@ if (recruiter != null) {
             .studentCgpa(student != null ? student.getCgpa() : null)
             .studentSkills(student != null ? student.getSkills() : null)
             .studentResumeUrl(student != null ? student.getResumeUrl() : null)
+            .studentGraduationYear(student != null ? student.getGraduationYear() : null)
+            .studentLinkedInUrl(student != null ? student.getLinkedInUrl() : null)
+            .studentGithubUrl(student != null ? student.getGithubUrl() : null)
+            .studentPortfolioUrl(student != null ? student.getPortfolioUrl() : null)
+            .studentAddress(student != null ? student.getAddress() : null)
+            .studentAboutMe(student != null ? student.getAboutMe() : null)
             .build();
     }
 

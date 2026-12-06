@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   Briefcase,
@@ -43,8 +43,11 @@ const SORT_OPTIONS = [
   { value: 'title', label: 'Title' },
 ];
 
+const VALID_JOB_STATUSES = ['ACTIVE', 'CLOSED', 'DRAFT'];
+
 const ManageJobs = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -55,9 +58,32 @@ const ManageJobs = () => {
   const [size, setSize] = useState(10);
   const [sortBy, setSortBy] = useState('createdAt');
   const [direction, setDirection] = useState('desc');
-  const [status, setStatus] = useState('ACTIVE');
   const [searchTitle, setSearchTitle] = useState('');
   const [appliedTitle, setAppliedTitle] = useState('');
+
+  const status = useMemo(() => {
+    const raw = String(searchParams.get('status') ?? '').trim().toUpperCase();
+    return VALID_JOB_STATUSES.includes(raw) ? raw : '';
+  }, [searchParams]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [status]);
+
+  const handleStatusChange = useCallback(
+    (nextStatus) => {
+      const normalized = String(nextStatus ?? '').trim().toUpperCase();
+      const next = new URLSearchParams(searchParams);
+      if (VALID_JOB_STATUSES.includes(normalized)) {
+        next.set('status', normalized);
+      } else {
+        next.delete('status');
+      }
+      setSearchParams(next);
+      setPage(0);
+    },
+    [searchParams, setSearchParams]
+  );
 
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
@@ -186,10 +212,7 @@ const ManageJobs = () => {
               id="status"
               label="Status"
               value={status}
-              onChange={(e) => {
-                setStatus(e.target.value);
-                setPage(0);
-              }}
+              onChange={(e) => handleStatusChange(e.target.value)}
               aria-label="Filter status"
               className="min-h-[44px]"
             >
@@ -259,17 +282,31 @@ const ManageJobs = () => {
           {error}
         </Alert>
       ) : jobs.length === 0 ? (
-        <EmptyState
-          icon={Briefcase}
-          title="No Jobs Posted"
-          description={
-            status || appliedTitle
-              ? 'No jobs match your current search or status filter.'
-              : 'Create your first job posting to start receiving student applications.'
-          }
-          actionLabel="Post New Job"
-          onAction={() => navigate('/recruiter/jobs/new')}
-        />
+        (() => {
+          const hasFilters = Boolean(status || appliedTitle.trim());
+          return (
+            <EmptyState
+              icon={Briefcase}
+              title={hasFilters ? 'No Matching Jobs' : 'No Jobs Posted'}
+              description={
+                hasFilters
+                  ? 'No jobs match your current search or status filter.'
+                  : 'Create your first job posting to start receiving student applications.'
+              }
+              actionLabel={hasFilters ? 'Clear Filters' : 'Post New Job'}
+              onAction={() => {
+                if (hasFilters) {
+                  setSearchTitle('');
+                  setAppliedTitle('');
+                  handleStatusChange('');
+                  setPage(0);
+                } else {
+                  navigate('/recruiter/jobs/new');
+                }
+              }}
+            />
+          );
+        })()
       ) : (
         <>
           {/* Desktop Table */}

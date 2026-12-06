@@ -111,13 +111,29 @@ const RecruiterRecentApplicationsCard = ({
                     .filter(Boolean)
                     .join(' · ');
 
+                  const canReview = Boolean(app?.studentId && onReviewCandidate);
+
                   return (
                     <tr
                       key={app?.id ?? `${app?.studentId}-${app?.jobId}-${idx}`}
-                      className="hover:bg-[#F8FAFC]"
+                      onClick={canReview ? () => onReviewCandidate(app.studentId) : undefined}
+                      className={canReview ? 'cursor-pointer transition-colors hover:bg-[#F8FAFC]' : 'hover:bg-[#F8FAFC]'}
                     >
                       <td className="py-3.5 pr-4">
-                        <p className="font-medium text-[#0F172A]">{studentName}</p>
+                        {canReview ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onReviewCandidate(app.studentId);
+                            }}
+                            className="font-medium text-[#0F172A] hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded"
+                          >
+                            {studentName}
+                          </button>
+                        ) : (
+                          <p className="font-medium text-[#0F172A]">{studentName}</p>
+                        )}
                         {subMeta ? <p className="mt-0.5 text-xs text-[#64748B]">{subMeta}</p> : null}
                       </td>
                       <td className="px-4 py-3.5 text-xs font-medium text-[#0F172A]">
@@ -135,7 +151,10 @@ const RecruiterRecentApplicationsCard = ({
                           variant="outline"
                           size="sm"
                           disabled={!app?.studentId}
-                          onClick={() => onReviewCandidate?.(app.studentId)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onReviewCandidate?.(app.studentId);
+                          }}
                           aria-label="Review candidate"
                         >
                           <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -153,14 +172,31 @@ const RecruiterRecentApplicationsCard = ({
           <div className="mt-4 space-y-3 md:hidden">
             {recentList.map((app, idx) => {
               const studentName = app?.studentName || app?.studentEmail || 'Candidate';
+              const canReview = Boolean(app?.studentId && onReviewCandidate);
               return (
                 <div
                   key={app?.id ?? `${app?.studentId}-${app?.jobId}-${idx}`}
-                  className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                  onClick={canReview ? () => onReviewCandidate(app.studentId) : undefined}
+                  className={`rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 ${
+                    canReview ? 'cursor-pointer transition-colors hover:border-slate-300 hover:bg-white' : ''
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[#0F172A]">{studentName}</p>
+                      {canReview ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onReviewCandidate(app.studentId);
+                          }}
+                          className="truncate text-left text-sm font-semibold text-[#0F172A] hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded"
+                        >
+                          {studentName}
+                        </button>
+                      ) : (
+                        <p className="truncate text-sm font-semibold text-[#0F172A]">{studentName}</p>
+                      )}
                       <p className="mt-0.5 truncate text-xs text-[#64748B]">
                         {app?.jobTitle ?? '—'}
                       </p>
@@ -176,7 +212,10 @@ const RecruiterRecentApplicationsCard = ({
                       variant="outline"
                       size="sm"
                       disabled={!app?.studentId}
-                      onClick={() => onReviewCandidate?.(app.studentId)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onReviewCandidate?.(app.studentId);
+                      }}
                     >
                       Review
                     </Button>

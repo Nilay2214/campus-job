@@ -68,9 +68,33 @@ const INITIAL_FORM = {
   aboutMe: '',
 };
 
+const mapProfileToForm = (profile) => {
+  const p = profile ?? {};
+  return {
+    fullName: safeString(p?.fullName ?? p?.name ?? ''),
+    email: safeString(p?.email ?? ''),
+    phone: safeString(p?.phoneNumber ?? p?.phone ?? ''),
+    branch: safeString(p?.branch ?? p?.department ?? ''),
+    cgpa: safeString(p?.cgpa ?? p?.CGPA ?? ''),
+    graduationYear: safeString(p?.graduationYear ?? p?.gradYear ?? ''),
+    skills:
+      typeof p?.skills === 'string'
+        ? p.skills
+        : Array.isArray(p?.skills)
+        ? p.skills.join(', ')
+        : '',
+    linkedInUrl: safeString(p?.linkedInUrl ?? p?.linkedin ?? ''),
+    githubUrl: safeString(p?.githubUrl ?? p?.github ?? ''),
+    portfolioUrl: safeString(p?.portfolioUrl ?? p?.portfolio ?? ''),
+    address: safeString(p?.address ?? ''),
+    aboutMe: safeString(p?.aboutMe ?? p?.about ?? ''),
+  };
+};
+
 const StudentProfile = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [initialForm, setInitialForm] = useState(INITIAL_FORM);
   const [form, setForm] = useState(INITIAL_FORM);
   const [hasResume, setHasResume] = useState(false);
   const [touched, setTouched] = useState({});
@@ -87,27 +111,10 @@ const StudentProfile = () => {
   }, []);
 
   const patchFromProfile = useCallback((profile) => {
-    const p = profile ?? {};
-    setForm({
-      fullName: safeString(p?.fullName ?? p?.name ?? ''),
-      email: safeString(p?.email ?? ''),
-      phone: safeString(p?.phoneNumber ?? p?.phone ?? ''),
-      branch: safeString(p?.branch ?? p?.department ?? ''),
-      cgpa: safeString(p?.cgpa ?? p?.CGPA ?? ''),
-      graduationYear: safeString(p?.graduationYear ?? p?.gradYear ?? ''),
-      skills:
-        typeof p?.skills === 'string'
-          ? p.skills
-          : Array.isArray(p?.skills)
-          ? p.skills.join(', ')
-          : '',
-      linkedInUrl: safeString(p?.linkedInUrl ?? p?.linkedin ?? ''),
-      githubUrl: safeString(p?.githubUrl ?? p?.github ?? ''),
-      portfolioUrl: safeString(p?.portfolioUrl ?? p?.portfolio ?? ''),
-      address: safeString(p?.address ?? ''),
-      aboutMe: safeString(p?.aboutMe ?? p?.about ?? ''),
-    });
-    setHasResume(Boolean(p?.resumeUrl && String(p.resumeUrl).trim()));
+    const nextValues = mapProfileToForm(profile);
+    setInitialForm(nextValues);
+    setForm(nextValues);
+    setHasResume(Boolean(profile?.resumeUrl && String(profile.resumeUrl).trim()));
     setTouched({});
   }, []);
 
@@ -119,8 +126,10 @@ const StudentProfile = () => {
       const profile = await getStudentProfile();
       if (!mountedRef.current || seqRef.current !== seq) return;
       if (!profile || Object.keys(profile).length === 0) {
-        setForm((prev) => ({ ...prev }));
+        setInitialForm(INITIAL_FORM);
+        setForm(INITIAL_FORM);
         setHasResume(false);
+        setTouched({});
         return;
       }
       patchFromProfile(profile);
@@ -133,6 +142,12 @@ const StudentProfile = () => {
       }
     }
   }, [patchFromProfile]);
+
+  const handleReset = () => {
+    setForm(initialForm);
+    setTouched({});
+    toast.info('Unsaved changes discarded');
+  };
 
   useEffect(() => {
     fetchProfile();
@@ -540,7 +555,7 @@ const StudentProfile = () => {
           <Button
             type="button"
             variant="outline"
-            onClick={fetchProfile}
+            onClick={handleReset}
             disabled={saving}
             className="min-h-[42px] w-full sm:w-auto"
           >

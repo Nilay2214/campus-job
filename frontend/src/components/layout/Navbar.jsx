@@ -41,6 +41,20 @@ const ROLE_BADGE_VARIANT = {
   ADMIN: 'neutral',
 };
 
+const isAuthItemActive = (itemTo, routerIsActive, pathname) => {
+  if (itemTo === '/recruiter/jobs') {
+    return pathname === '/recruiter/jobs' || /^\/recruiter\/jobs\/[^/]+\/edit$/.test(pathname);
+  }
+  if (itemTo === '/recruiter/applications') {
+    return (
+      pathname.startsWith('/recruiter/applications') ||
+      /^\/recruiter\/jobs\/[^/]+\/applications$/.test(pathname) ||
+      pathname.startsWith('/recruiter/candidates/')
+    );
+  }
+  return routerIsActive;
+};
+
 const desktopNavLinkClass = ({ isActive }) =>
   [
     'inline-flex whitespace-nowrap items-center rounded-[10px] px-3 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
@@ -132,7 +146,11 @@ const Navbar = () => {
                 key={item.to}
                 to={item.to}
                 end={item.to === '/dashboard' || item.to === '/recruiter/dashboard' || item.to === '/admin/dashboard'}
-                className={desktopNavLinkClass}
+                className={({ isActive }) =>
+                  desktopNavLinkClass({
+                    isActive: isAuthItemActive(item.to, isActive, location.pathname),
+                  })
+                }
               >
                 {item.label}
               </NavLink>
@@ -224,7 +242,11 @@ const Navbar = () => {
                   key={item.to}
                   to={item.to}
                   end={item.to === '/dashboard' || item.to === '/recruiter/dashboard' || item.to === '/admin/dashboard'}
-                  className={mobileNavLinkClass}
+                  className={({ isActive }) =>
+                    mobileNavLinkClass({
+                      isActive: isAuthItemActive(item.to, isActive, location.pathname),
+                    })
+                  }
                 >
                   {item.label}
                 </NavLink>

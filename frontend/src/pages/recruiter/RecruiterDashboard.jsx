@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   Building2,
@@ -225,6 +225,7 @@ const RecruiterDashboard = () => {
       icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
       loading: jobsState.loading,
+      to: '/recruiter/jobs',
     },
     {
       title: 'Active Jobs',
@@ -233,6 +234,7 @@ const RecruiterDashboard = () => {
       icon: <FileText className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
       loading: jobsState.loading,
+      to: '/recruiter/jobs?status=ACTIVE',
     },
     {
       title: 'Total Applications',
@@ -241,6 +243,7 @@ const RecruiterDashboard = () => {
       icon: <Users className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
       loading: appsState.loading,
+      to: '/recruiter/applications',
     },
     {
       title: 'Shortlisted',
@@ -249,6 +252,7 @@ const RecruiterDashboard = () => {
       icon: <Sparkles className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
       loading: appsState.loading,
+      to: '/recruiter/applications?status=SHORTLISTED',
     },
   ];
 
@@ -263,14 +267,20 @@ const RecruiterDashboard = () => {
               <span>{formattedToday}</span>
             </span>
             {!companyState.loading && !companyState.error ? (
-              <Badge variant={companyState.company ? 'success' : 'warning'}>
-                <Building2 className="h-3 w-3" aria-hidden="true" />
-                <span>
-                  {companyState.company
-                    ? companyState.company.name || 'Company Active'
-                    : 'Company Setup Needed'}
-                </span>
-              </Badge>
+              <Link
+                to="/recruiter/profile"
+                aria-label="Open company profile settings"
+                className="rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1"
+              >
+                <Badge variant={companyState.company ? 'success' : 'warning'}>
+                  <Building2 className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    {companyState.company
+                      ? companyState.company.name || 'Company Active'
+                      : 'Company Setup Needed'}
+                  </span>
+                </Badge>
+              </Link>
             ) : null}
           </div>
 
@@ -323,6 +333,7 @@ const RecruiterDashboard = () => {
               hint={card.hint}
               icon={card.icon}
               iconClass={card.iconClass}
+              to={card.to}
             />
           )
         )}
@@ -338,6 +349,7 @@ const RecruiterDashboard = () => {
             error={appsState.error}
             onRetry={fetchApplicationsSection}
             onViewApplications={() => navigate('/recruiter/applications')}
+            onSelectStage={(stage) => navigate(`/recruiter/applications?status=${stage}`)}
           />
 
           <RecruiterRecentJobsCard

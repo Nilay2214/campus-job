@@ -42,4 +42,10 @@ public class ApplicationDTO {
     private String studentCgpa;
     private String studentSkills;
     private String studentResumeUrl;
+    private String studentGraduationYear;
+    private String studentLinkedInUrl;
+    private String studentGithubUrl;
+    private String studentPortfolioUrl;
+    private String studentAddress;
+    private String studentAboutMe;
 }

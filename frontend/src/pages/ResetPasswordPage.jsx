@@ -31,7 +31,8 @@ const RequirementItem = ({ met, label }) => (
 const ResetPasswordPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const tokenFromQuery = searchParams.get('token') || '';
+  const tokenFromQuery = (searchParams.get('token') || '').trim();
+  const hasUrlToken = Boolean(tokenFromQuery);
 
   const [token, setToken] = useState(tokenFromQuery);
   const [newPassword, setNewPassword] = useState('');
@@ -40,6 +41,12 @@ const ResetPasswordPage = () => {
   const [success, setSuccess] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
+
+  useEffect(() => {
+    if (tokenFromQuery) {
+      setToken(tokenFromQuery);
+    }
+  }, [tokenFromQuery]);
 
   const passwordRules = validatePasswordRules(newPassword);
   const passwordsMatch = Boolean(confirmPassword) && newPassword === confirmPassword;
@@ -125,22 +132,28 @@ const ResetPasswordPage = () => {
         </div>
       ) : (
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <Input
-            id="reset-token"
-            label="Reset Token"
-            type="text"
-            required
-            autoComplete="off"
-            value={token}
-            onChange={(e) => {
-              setToken(e.target.value);
-              clearFieldError('token');
-            }}
-            placeholder="Paste the reset token from your email"
-            leftIcon={<KeyRound className="h-4 w-4" />}
-            error={fieldErrors.token}
-            disabled={loading}
-          />
+          {hasUrlToken ? (
+            <Alert variant="information">
+              Reset token detected from your link. Enter and confirm your new password below.
+            </Alert>
+          ) : (
+            <Input
+              id="reset-token"
+              label="Reset Token"
+              type="text"
+              required
+              autoComplete="off"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                clearFieldError('token');
+              }}
+              placeholder="Paste the reset token from your email"
+              leftIcon={<KeyRound className="h-4 w-4" />}
+              error={fieldErrors.token}
+              disabled={loading}
+            />
+          )}
 
           <PasswordInput
             id="reset-new-password"

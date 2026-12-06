@@ -10,25 +10,13 @@ import { Card } from '../../components/ui/Card';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import Textarea from '../../components/ui/Textarea';
-import { extractSectionError } from '../../utils/recruiterDashboardUtils';
-
-const MIN_TITLE_LENGTH = 3;
-
-const isValidFutureOrToday = (value) => {
-  if (!value) return false;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return false;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(d);
-  target.setHours(0, 0, 0, 0);
-  return target.getTime() >= today.getTime();
-};
-
-const toLocalDateTime = (dateOnly) => {
-  if (!dateOnly) return null;
-  return `${dateOnly}T23:59:59`;
-};
+import {
+  extractSectionError,
+  MIN_JOB_TITLE_LENGTH,
+  normalizeSkillsInput,
+  toLocalDateTime,
+  validateRecruiterJobForm,
+} from '../../utils/recruiterDashboardUtils';
 
 const INITIAL_FORM = {
   title: '',
@@ -98,45 +86,10 @@ const PostJob = () => {
     }));
   };
 
-  const validation = useMemo(() => {
-    const title = String(form.title ?? '').trim();
-    if (!title) return 'Job Title is required.';
-    if (title.length < MIN_TITLE_LENGTH) {
-      return `Job Title must be at least ${MIN_TITLE_LENGTH} characters.`;
-    }
-
-    const companyId = String(form.companyId ?? '').trim();
-    if (!companyId) return 'Company is required.';
-
-    const location = String(form.location ?? '').trim();
-    if (!location) return 'Location is required.';
-
-    const exp = String(form.experience ?? '').trim();
-    if (!exp) return 'Experience is required.';
-
-    const salaryMin = Number(form.salaryMin);
-    if (form.salaryMin === '' || !Number.isFinite(salaryMin) || salaryMin <= 0) {
-      return 'Minimum salary must be greater than 0.';
-    }
-
-    const salaryMax = Number(form.salaryMax);
-    if (form.salaryMax === '' || !Number.isFinite(salaryMax) || salaryMax <= 0) {
-      return 'Maximum salary is required and must be greater than 0.';
-    }
-    if (salaryMax < salaryMin) return 'Salary Max must be >= Salary Min.';
-
-    const skills = String(form.requiredSkills ?? '').trim();
-    if (!skills) return 'Required Skills is required.';
-
-    const description = String(form.description ?? '').trim();
-    if (!description) return 'Job Description is required.';
-
-    if (!isValidFutureOrToday(form.deadline)) {
-      return 'Application Deadline must be today or in the future.';
-    }
-
-    return '';
-  }, [form]);
+  const validation = useMemo(
+    () => validateRecruiterJobForm(form, { requireCompanyId: true }),
+    [form]
+  );
 
   const canSubmit = !saving && !validation;
 
@@ -168,11 +121,7 @@ const PostJob = () => {
         workMode: form.workMode,
         salaryMin: Number(form.salaryMin),
         salaryMax: Number(form.salaryMax),
-        requiredSkills: String(form.requiredSkills ?? '')
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .join(', '),
+        requiredSkills: normalizeSkillsInput(form.requiredSkills),
         description: String(form.description ?? '').trim(),
         eligibility: String(form.qualifications ?? '').trim(),
         deadline: toLocalDateTime(form.deadline),

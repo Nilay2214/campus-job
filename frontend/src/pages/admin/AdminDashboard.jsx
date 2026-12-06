@@ -132,6 +132,7 @@ const AdminDashboard = () => {
       hint: 'Registered student accounts',
       icon: <GraduationCap className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+      to: '/admin/users?role=STUDENT',
     },
     {
       title: 'Total Recruiters',
@@ -139,6 +140,7 @@ const AdminDashboard = () => {
       hint: 'Employer recruiter accounts',
       icon: <UserCheck className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+      to: '/admin/users?role=RECRUITER',
     },
     {
       title: 'Total Admins',
@@ -146,6 +148,7 @@ const AdminDashboard = () => {
       hint: 'Administrative operators',
       icon: <Shield className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
+      to: '/admin/users?role=ADMIN',
     },
     {
       title: 'Total Companies',
@@ -153,6 +156,7 @@ const AdminDashboard = () => {
       hint: 'Registered recruiting orgs',
       icon: <Building2 className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+      to: '/admin/companies',
     },
     {
       title: 'Total Jobs',
@@ -160,6 +164,7 @@ const AdminDashboard = () => {
       hint: 'All campus job postings',
       icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
+      to: '/admin/reports',
     },
     {
       title: 'Applications',
@@ -167,6 +172,7 @@ const AdminDashboard = () => {
       hint: 'Submitted student applications',
       icon: <FileText className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
+      to: '/admin/analytics',
     },
     {
       title: 'Selected Placements',
@@ -174,6 +180,7 @@ const AdminDashboard = () => {
       hint: 'Confirmed student selections',
       icon: <Award className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+      to: '/admin/reports',
     },
   ];
 
@@ -266,6 +273,7 @@ const AdminDashboard = () => {
             hint={c.hint}
             icon={c.icon}
             iconClass={c.iconClass}
+            to={c.to}
           />
         ))}
       </section>
@@ -301,9 +309,11 @@ const AdminDashboard = () => {
           ) : (
             <div className="mt-4 space-y-3">
               {recentLogs.map((log, i) => (
-                <div
+                <Link
                   key={`${log.timestamp}-${i}`}
-                  className="flex flex-col gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  to="/admin/audit-logs"
+                  aria-label={`View audit log entry: ${log.action} by ${log.actor || 'system'}`}
+                  className="flex flex-col gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 transition-all duration-150 hover:border-slate-300 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -320,7 +330,7 @@ const AdminDashboard = () => {
                   <span className="shrink-0 text-xs text-[#64748B]">
                     {formatDateTime(log.timestamp)}
                   </span>
-                </div>
+                </Link>
               ))}
             </div>
           )}

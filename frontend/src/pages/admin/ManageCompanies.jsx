@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Building2, ExternalLink, Globe, MapPin, Search } from 'lucide-react';
 import adminService from '../../services/adminService';
 import Pagination from '../../components/jobs/Pagination';
@@ -17,13 +18,21 @@ import {
 } from '../../utils/adminDashboardUtils';
 
 const ManageCompanies = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlSearch = searchParams.get('search') ?? '';
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [companies, setCompanies] = useState([]);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(urlSearch);
   const [sortBy, setSortBy] = useState('createdDesc');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    setSearch(urlSearch);
+    setPage(0);
+  }, [urlSearch]);
 
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
@@ -186,6 +195,11 @@ const ManageCompanies = () => {
           onAction={() => {
             setSearch('');
             setPage(0);
+            if (searchParams.has('search')) {
+              const next = new URLSearchParams(searchParams);
+              next.delete('search');
+              setSearchParams(next, { replace: true });
+            }
           }}
         />
       ) : (

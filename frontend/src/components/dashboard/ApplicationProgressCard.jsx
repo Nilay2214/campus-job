@@ -19,6 +19,7 @@ import Skeleton from '../ui/Skeleton';
 const STATUS_ROWS = [
   {
     key: 'pending',
+    statusKey: 'PENDING',
     label: 'Pending',
     variant: 'warning',
     color: '#D97706',
@@ -26,6 +27,7 @@ const STATUS_ROWS = [
   },
   {
     key: 'shortlisted',
+    statusKey: 'SHORTLISTED',
     label: 'Shortlisted',
     variant: 'information',
     color: '#2563EB',
@@ -33,6 +35,7 @@ const STATUS_ROWS = [
   },
   {
     key: 'selected',
+    statusKey: 'SELECTED',
     label: 'Selected',
     variant: 'success',
     color: '#16A34A',
@@ -40,6 +43,7 @@ const STATUS_ROWS = [
   },
   {
     key: 'rejected',
+    statusKey: 'REJECTED',
     label: 'Rejected',
     variant: 'danger',
     color: '#DC2626',
@@ -53,6 +57,7 @@ const ApplicationProgressCard = ({
   error = '',
   onRetry,
   onBrowseJobs,
+  onSelectStatus,
 }) => {
   const safeMetrics = metrics ?? {
     total: 0,
@@ -64,6 +69,7 @@ const ApplicationProgressCard = ({
 
   const chartData = STATUS_ROWS.map((row) => ({
     name: row.label,
+    statusKey: row.statusKey,
     count: safeMetrics[row.key] ?? 0,
     color: row.color,
   }));
@@ -110,13 +116,10 @@ const ApplicationProgressCard = ({
       ) : (
         <div className="mt-5 space-y-5">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {STATUS_ROWS.map(({ key, label, variant, Icon }) => {
+            {STATUS_ROWS.map(({ key, statusKey, label, variant, Icon }) => {
               const count = safeMetrics[key] ?? 0;
-              return (
-                <div
-                  key={key}
-                  className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
-                >
+              const tileInner = (
+                <>
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant={variant}>
                       <Icon className="h-3 w-3" aria-hidden="true" />
@@ -126,6 +129,29 @@ const ApplicationProgressCard = ({
                   <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#0F172A]">
                     {count}
                   </p>
+                </>
+              );
+
+              if (onSelectStatus) {
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => onSelectStatus(statusKey)}
+                    aria-label={`View ${label} applications (${count})`}
+                    className="w-full cursor-pointer rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-left transition-all duration-150 hover:border-slate-300 hover:bg-white hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                  >
+                    {tileInner}
+                  </button>
+                );
+              }
+
+              return (
+                <div
+                  key={key}
+                  className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                >
+                  {tileInner}
                 </div>
               );
             })}
@@ -165,9 +191,24 @@ const ApplicationProgressCard = ({
                       color: '#0F172A',
                     }}
                   />
-                  <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={18}>
+                  <Bar
+                    dataKey="count"
+                    radius={[0, 6, 6, 0]}
+                    barSize={18}
+                    cursor={onSelectStatus ? 'pointer' : 'default'}
+                    onClick={(entry) => {
+                      const statusKey = entry?.statusKey ?? entry?.payload?.statusKey;
+                      if (statusKey && onSelectStatus) {
+                        onSelectStatus(statusKey);
+                      }
+                    }}
+                  >
                     {chartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
+                      <Cell
+                        key={entry.name}
+                        fill={entry.color}
+                        cursor={onSelectStatus ? 'pointer' : 'default'}
+                      />
                     ))}
                   </Bar>
                 </BarChart>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Award,
   BarChart3,
@@ -81,6 +82,7 @@ const LightTooltip = ({ active, payload, label }) => {
 };
 
 const PlacementAnalytics = () => {
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -207,6 +209,7 @@ const PlacementAnalytics = () => {
         hint: 'Across all application stages',
         icon: <FileText className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+        to: '/admin/reports',
       },
       {
         title: 'Selected Placements',
@@ -214,6 +217,7 @@ const PlacementAnalytics = () => {
         hint: `${selectionRate}% overall selection rate`,
         icon: <Award className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+        to: '/admin/reports',
       },
       {
         title: 'Jobs Tracked',
@@ -221,6 +225,7 @@ const PlacementAnalytics = () => {
         hint: `Across ${jobsByTypeData.length} job type${jobsByTypeData.length === 1 ? '' : 's'}`,
         icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
+        to: '/admin/reports',
       },
       {
         title: 'Monthly Signups',
@@ -228,6 +233,7 @@ const PlacementAnalytics = () => {
         hint: `${topCompanies.length} top hiring employers`,
         icon: <Users className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
+        to: '/admin/users',
       },
     ];
   }, [statusData, jobsByTypeData, userGrowthData, topCompanies]);
@@ -299,6 +305,7 @@ const PlacementAnalytics = () => {
             hint={item.hint}
             icon={item.icon}
             iconClass={item.iconClass}
+            to={item.to}
           />
         ))}
       </section>
@@ -349,6 +356,8 @@ const PlacementAnalytics = () => {
                     fill="#2563EB"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={36}
+                    cursor="pointer"
+                    onClick={() => navigate('/admin/reports')}
                   />
                   <Bar
                     dataKey="placements"
@@ -356,6 +365,8 @@ const PlacementAnalytics = () => {
                     fill="#16A34A"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={36}
+                    cursor="pointer"
+                    onClick={() => navigate('/admin/reports')}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -384,7 +395,10 @@ const PlacementAnalytics = () => {
             />
           ) : (
             <div className="space-y-4">
-              <div className="min-w-0">
+              <div
+                className="min-w-0 cursor-pointer"
+                onClick={() => navigate('/admin/reports')}
+              >
                 <ResponsiveContainer width="100%" height={220}>
                   <PieChart>
                     <Pie
@@ -396,9 +410,17 @@ const PlacementAnalytics = () => {
                       innerRadius={52}
                       outerRadius={84}
                       paddingAngle={2}
+                      cursor="pointer"
+                      onClick={() => navigate('/admin/reports')}
                     >
                       {statusData.map((entry) => (
-                        <Cell key={entry.rawKey} fill={entry.color} stroke="#FFFFFF" strokeWidth={2} />
+                        <Cell
+                          key={entry.rawKey}
+                          fill={entry.color}
+                          stroke="#FFFFFF"
+                          strokeWidth={2}
+                          cursor="pointer"
+                        />
                       ))}
                     </Pie>
                     <Tooltip content={<LightTooltip />} />
@@ -407,9 +429,12 @@ const PlacementAnalytics = () => {
               </div>
               <div className="grid grid-cols-2 gap-2 border-t border-[#E2E8F0] pt-3">
                 {statusData.map((entry) => (
-                  <div
+                  <button
                     key={entry.rawKey}
-                    className="flex items-center justify-between rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    type="button"
+                    onClick={() => navigate('/admin/reports')}
+                    aria-label={`${entry.name}: ${entry.value}. View detailed platform reports`}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-left text-xs transition-all duration-150 hover:border-slate-300 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                   >
                     <span className="flex items-center gap-2 font-medium text-[#0F172A]">
                       <span
@@ -419,7 +444,7 @@ const PlacementAnalytics = () => {
                       <span>{entry.name}</span>
                     </span>
                     <span className="font-semibold tabular-nums text-[#0F172A]">{entry.value}</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -446,7 +471,19 @@ const PlacementAnalytics = () => {
               description="Monthly registration metrics will appear here."
             />
           ) : (
-            <div className="min-w-0">
+            <div
+              className="min-w-0 cursor-pointer"
+              onClick={() => navigate('/admin/users')}
+              role="button"
+              tabIndex={0}
+              aria-label="Open Manage Users from User Registration Growth chart"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigate('/admin/users');
+                }
+              }}
+            >
               <ResponsiveContainer width="100%" height={240}>
                 <AreaChart data={userGrowthData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <defs>
@@ -476,6 +513,7 @@ const PlacementAnalytics = () => {
                     stroke="#172554"
                     strokeWidth={2}
                     fill="url(#userGrowthFill)"
+                    activeDot={{ r: 5, cursor: 'pointer', onClick: () => navigate('/admin/users') }}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -524,6 +562,8 @@ const PlacementAnalytics = () => {
                     fill="#2563EB"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={44}
+                    cursor="pointer"
+                    onClick={() => navigate('/admin/reports')}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -570,15 +610,30 @@ const PlacementAnalytics = () => {
                     const apps = Number(company?.applicationCount) || 0;
                     const jobs = Number(company?.jobCount) || 0;
                     const pct = Math.max(4, Math.round((apps / maxCompanyApplications) * 100));
+                    const companyName = company?.companyName || '';
+                    const targetUrl = companyName
+                      ? `/admin/companies?search=${encodeURIComponent(companyName)}`
+                      : '/admin/companies';
                     return (
-                      <tr key={`${company?.companyName || 'company'}-${idx}`} className="hover:bg-[#F8FAFC]">
+                      <tr
+                        key={`${companyName || 'company'}-${idx}`}
+                        onClick={() => navigate(targetUrl)}
+                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                      >
                         <td className="px-6 py-3.5 font-medium text-[#0F172A]">
-                          <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(targetUrl);
+                            }}
+                            className="flex items-center gap-2.5 text-left hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded"
+                          >
                             <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#EFF6FF] text-xs font-semibold text-[#2563EB]">
                               {idx + 1}
                             </span>
-                            <span>{company?.companyName || 'Unknown company'}</span>
-                          </div>
+                            <span>{companyName || 'Unknown company'}</span>
+                          </button>
                         </td>
                         <td className="px-6 py-3.5 tabular-nums text-[#0F172A]">{jobs}</td>
                         <td className="px-6 py-3.5 font-semibold tabular-nums text-[#0F172A]">{apps}</td>
@@ -599,19 +654,30 @@ const PlacementAnalytics = () => {
 
             {/* Mobile list */}
             <div className="divide-y divide-[#E2E8F0] md:hidden">
-              {topCompanies.map((company, idx) => (
-                <div key={`${company?.companyName || 'company'}-${idx}`} className="flex items-center justify-between gap-3 px-4 py-3.5">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-[#0F172A]">
-                      {idx + 1}. {company?.companyName || 'Unknown company'}
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#64748B]">
-                      {company?.jobCount ?? 0} job{Number(company?.jobCount) === 1 ? '' : 's'}
-                    </p>
-                  </div>
-                  <Badge variant="information">{company?.applicationCount ?? 0} apps</Badge>
-                </div>
-              ))}
+              {topCompanies.map((company, idx) => {
+                const companyName = company?.companyName || '';
+                const targetUrl = companyName
+                  ? `/admin/companies?search=${encodeURIComponent(companyName)}`
+                  : '/admin/companies';
+                return (
+                  <button
+                    key={`${companyName || 'company'}-${idx}`}
+                    type="button"
+                    onClick={() => navigate(targetUrl)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-[#0F172A]">
+                        {idx + 1}. {companyName || 'Unknown company'}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#64748B]">
+                        {company?.jobCount ?? 0} job{Number(company?.jobCount) === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    <Badge variant="information">{company?.applicationCount ?? 0} apps</Badge>
+                  </button>
+                );
+              })}
             </div>
           </>
         )}

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { Search, ShieldAlert, UserX, Users as UsersIcon } from 'lucide-react';
 import adminService from '../../services/adminService';
@@ -18,18 +19,59 @@ import {
 } from '../../utils/adminDashboardUtils';
 
 const ROLE_OPTIONS = ['', 'STUDENT', 'RECRUITER', 'ADMIN'];
+const VALID_ROLES = ['STUDENT', 'RECRUITER', 'ADMIN'];
+const VALID_STATUSES = ['ACTIVE', 'DISABLED'];
 
 const ManageUsers = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [users, setUsers] = useState([]);
 
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
   const [sortBy, setSortBy] = useState('idDesc');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
+
+  const roleFilter = useMemo(() => {
+    const raw = String(searchParams.get('role') ?? '').trim().toUpperCase();
+    return VALID_ROLES.includes(raw) ? raw : '';
+  }, [searchParams]);
+
+  const statusFilter = useMemo(() => {
+    const raw = String(searchParams.get('status') ?? '').trim().toUpperCase();
+    return VALID_STATUSES.includes(raw) ? raw : '';
+  }, [searchParams]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [roleFilter, statusFilter]);
+
+  const updateUserFilters = useCallback(
+    ({ role, status }) => {
+      const next = new URLSearchParams(searchParams);
+      if (role !== undefined) {
+        const normalizedRole = String(role ?? '').trim().toUpperCase();
+        if (VALID_ROLES.includes(normalizedRole)) {
+          next.set('role', normalizedRole);
+        } else {
+          next.delete('role');
+        }
+      }
+      if (status !== undefined) {
+        const normalizedStatus = String(status ?? '').trim().toUpperCase();
+        if (VALID_STATUSES.includes(normalizedStatus)) {
+          next.set('status', normalizedStatus);
+        } else {
+          next.delete('status');
+        }
+      }
+      setSearchParams(next);
+      setPage(0);
+    },
+    [searchParams, setSearchParams]
+  );
 
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [toggling, setToggling] = useState(false);
@@ -213,10 +255,7 @@ const ManageUsers = () => {
               id="admin-user-status"
               label="Account Status"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(0);
-              }}
+              onChange={(e) => updateUserFilters({ status: e.target.value })}
               className="min-h-[44px]"
             >
               <option value="">All Statuses</option>
@@ -253,10 +292,7 @@ const ManageUsers = () => {
                 key={r || 'ALL'}
                 type="button"
                 aria-pressed={active}
-                onClick={() => {
-                  setRoleFilter(r);
-                  setPage(0);
-                }}
+                onClick={() => updateUserFilters({ role: r })}
                 className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   active
                     ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
@@ -279,9 +315,7 @@ const ManageUsers = () => {
           actionLabel={search || roleFilter || statusFilter ? 'Clear Filters' : undefined}
           onAction={() => {
             setSearch('');
-            setRoleFilter('');
-            setStatusFilter('');
-            setPage(0);
+            updateUserFilters({ role: '', status: '' });
           }}
         />
       ) : (

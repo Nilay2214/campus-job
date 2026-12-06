@@ -267,17 +267,36 @@ const LoginPage = () => {
       ) : null}
 
       {/* Google Sign-In Button (Firebase Auth) */}
-      <Button
-        type="button"
-        variant="outline"
-        onClick={handleGoogleLogin}
-        loading={googleLoading}
-        disabled={isBusy}
-        className="w-full min-h-[44px]"
-      >
-        {!googleLoading ? <GoogleMark /> : null}
-        <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
-      </Button>
+      <div className="space-y-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={handleGoogleLogin}
+          loading={googleLoading}
+          disabled={isBusy || !isFirebaseConfigured}
+          title={
+            isFirebaseConfigured
+              ? 'Sign in with Google'
+              : 'Google Sign-In is unavailable because Firebase authentication is not configured'
+          }
+          className="w-full min-h-[44px]"
+        >
+          {!googleLoading ? <GoogleMark /> : null}
+          <span>
+            {!isFirebaseConfigured
+              ? 'Google Sign-In Unavailable'
+              : googleLoading
+              ? 'Connecting to Google...'
+              : 'Continue with Google'}
+          </span>
+        </Button>
+        {!isFirebaseConfigured ? (
+          <p className="text-center text-xs text-[#64748B]">
+            Firebase OAuth is not configured in this environment. Use Email Login or Mobile OTP
+            below.
+          </p>
+        ) : null}
+      </div>
 
       <div className="my-5 flex items-center gap-3">
         <span className="h-px flex-1 bg-[#E2E8F0]" aria-hidden="true" />

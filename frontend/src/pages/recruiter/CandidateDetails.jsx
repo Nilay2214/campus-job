@@ -3,12 +3,18 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   ArrowLeft,
+  Briefcase,
+  Calendar,
   CheckCircle2,
   Clock,
+  Code2,
   Download,
+  ExternalLink,
   FileText,
+  Globe,
   GraduationCap,
   Mail,
+  MapPin,
   Phone,
   Sparkles,
   UserCheck,
@@ -28,6 +34,18 @@ import {
   getApplicationStatusMeta,
 } from '../../utils/recruiterDashboardUtils';
 import { parseSkillsList } from '../../utils/studentDashboardUtils';
+
+const toSafeHttpUrl = (value) => {
+  if (!value) return null;
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+};
 
 const STATUS_ICONS = {
   PENDING: Clock,
@@ -103,8 +121,14 @@ const CandidateDetails = () => {
       phone: first?.studentPhone,
       branch: first?.studentBranch,
       cgpa: first?.studentCgpa,
+      graduationYear: first?.studentGraduationYear,
       skills: first?.studentSkills,
       resumeUrl: first?.studentResumeUrl,
+      linkedInUrl: first?.studentLinkedInUrl,
+      githubUrl: first?.studentGithubUrl,
+      portfolioUrl: first?.studentPortfolioUrl,
+      address: first?.studentAddress,
+      aboutMe: first?.studentAboutMe,
     };
   }, [applications]);
 
@@ -269,6 +293,10 @@ const CandidateDetails = () => {
                       <Phone className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
                       <span>{candidate?.phone ?? '—'}</span>
                     </p>
+                    <p className="flex items-start gap-2">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span>{candidate?.address?.trim() ? candidate.address : '—'}</span>
+                    </p>
                   </div>
                 </div>
 
@@ -285,8 +313,65 @@ const CandidateDetails = () => {
                       <span className="text-[#64748B]">CGPA: </span>
                       <span className="font-semibold text-[#172554]">{candidate?.cgpa ?? '—'}</span>
                     </p>
+                    <p className="flex items-center gap-2">
+                      <Calendar className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span>
+                        <span className="text-[#64748B]">Graduation Year: </span>
+                        <span className="font-medium text-[#0F172A]">
+                          {candidate?.graduationYear ?? '—'}
+                        </span>
+                      </span>
+                    </p>
                   </div>
                 </div>
+              </div>
+
+              {/* Portfolio & External Profiles */}
+              <div className="mt-5 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                  Links &amp; Profiles
+                </h2>
+                <div className="mt-3 flex flex-wrap gap-2.5">
+                  {[
+                    { key: 'linkedIn', label: 'LinkedIn', raw: candidate?.linkedInUrl, Icon: Briefcase },
+                    { key: 'github', label: 'GitHub', raw: candidate?.githubUrl, Icon: Code2 },
+                    { key: 'portfolio', label: 'Portfolio', raw: candidate?.portfolioUrl, Icon: Globe },
+                  ].map(({ key, label, raw, Icon }) => {
+                    const safeUrl = toSafeHttpUrl(raw);
+                    if (safeUrl) {
+                      return (
+                        <a
+                          key={key}
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#2563EB] transition-colors hover:border-[#2563EB] hover:bg-[#EFF6FF]"
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{label}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </a>
+                      );
+                    }
+                    return (
+                      <span
+                        key={key}
+                        className="inline-flex items-center gap-1.5 rounded-[8px] border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#64748B]"
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{label}: —</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* About Me */}
+              <div className="mt-5 border-t border-[#E2E8F0] pt-5">
+                <h2 className="text-sm font-semibold text-[#0F172A]">About Me</h2>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#334155]">
+                  {candidate?.aboutMe?.trim() ? candidate.aboutMe : '—'}
+                </p>
               </div>
 
               {/* Skills */}

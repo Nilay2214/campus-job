@@ -37,6 +37,7 @@ const ResumeUpload = () => {
   const mountedRef = useRef(true);
 
   const [profileLoading, setProfileLoading] = useState(true);
+  const [statusError, setStatusError] = useState('');
   const [profileId, setProfileId] = useState(null);
   const [hasResume, setHasResume] = useState(false);
 
@@ -62,14 +63,19 @@ const ResumeUpload = () => {
 
   const loadResumeStatus = useCallback(async () => {
     setProfileLoading(true);
+    setStatusError('');
     try {
       const profile = await getStudentProfile();
       if (!mountedRef.current) return;
       setProfileId(profile?.id ?? null);
       setHasResume(Boolean(profile?.resumeUrl && String(profile.resumeUrl).trim()));
-    } catch {
-      if (!mountedRef.current) return;
+    } catch (e) {
+      if (!mountedRef.current || e?.status === 401) return;
+      setProfileId(null);
       setHasResume(false);
+      setStatusError(
+        extractSectionError(e, 'Unable to load your resume status right now. Please try again.')
+      );
     } finally {
       if (mountedRef.current) {
         setProfileLoading(false);
@@ -229,10 +235,17 @@ const ResumeUpload = () => {
               <FileUp className="h-4 w-4" aria-hidden="true" />
             </span>
             {!profileLoading ? (
-              <Badge variant={hasResume ? 'success' : 'warning'}>
-                <FileCheck2 className="h-3 w-3" aria-hidden="true" />
-                <span>{hasResume ? 'Resume on File' : 'No Resume Uploaded'}</span>
-              </Badge>
+              statusError ? (
+                <Badge variant="danger">
+                  <FileCheck2 className="h-3 w-3" aria-hidden="true" />
+                  <span>Status Unavailable</span>
+                </Badge>
+              ) : (
+                <Badge variant={hasResume ? 'success' : 'warning'}>
+                  <FileCheck2 className="h-3 w-3" aria-hidden="true" />
+                  <span>{hasResume ? 'Resume on File' : 'No Resume Uploaded'}</span>
+                </Badge>
+              )
             ) : null}
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
@@ -255,6 +268,18 @@ const ResumeUpload = () => {
       {/* Current Resume Status */}
       {profileLoading ? (
         <Skeleton className="h-20 w-full rounded-[12px]" />
+      ) : statusError ? (
+        <Alert
+          variant="danger"
+          title="Could not load resume status"
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={loadResumeStatus}>
+              Retry
+            </Button>
+          }
+        >
+          {statusError}
+        </Alert>
       ) : hasResume ? (
         <Card className="p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -300,7 +325,12 @@ const ResumeUpload = () => {
             </div>
           </div>
         </Card>
-      ) : null}
+      ) : (
+        <Alert variant="information" title="No Resume Uploaded Yet">
+          You have not uploaded a resume yet. Choose a PDF file below so recruiters can review your
+          profile.
+        </Alert>
+      )}
 
       {/* Upload Dropzone Card */}
       <Card className="p-5 sm:p-6">

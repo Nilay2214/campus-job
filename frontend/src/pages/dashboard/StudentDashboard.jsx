@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import {
   Award,
@@ -200,6 +200,7 @@ const StudentDashboard = () => {
       icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'text-[#2563EB] bg-[#EFF6FF] border-blue-100',
       loading: jobsState.loading,
+      to: '/jobs',
     },
     {
       title: 'Applied Jobs',
@@ -208,6 +209,7 @@ const StudentDashboard = () => {
       icon: <Send className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'text-[#172554] bg-slate-100 border-slate-200',
       loading: appsState.loading,
+      to: '/applications',
     },
     {
       title: 'Shortlisted',
@@ -216,6 +218,7 @@ const StudentDashboard = () => {
       icon: <Sparkles className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'text-[#2563EB] bg-[#EFF6FF] border-blue-100',
       loading: appsState.loading,
+      to: '/applications?status=SHORTLISTED',
     },
     {
       title: 'Selected',
@@ -224,6 +227,7 @@ const StudentDashboard = () => {
       icon: <Award className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'text-[#16A34A] bg-green-50 border-green-200',
       loading: appsState.loading,
+      to: '/applications?status=SELECTED',
     },
   ];
 
@@ -238,10 +242,16 @@ const StudentDashboard = () => {
               <span>{formattedToday}</span>
             </span>
             {!profileState.loading && !profileState.error ? (
-              <Badge variant={profileCompletion.percentage >= 100 ? 'success' : 'information'}>
-                <FileCheck2 className="h-3 w-3" aria-hidden="true" />
-                <span>Profile {profileCompletion.percentage}% complete</span>
-              </Badge>
+              <Link
+                to="/profile"
+                aria-label={`Profile ${profileCompletion.percentage}% complete, open profile settings`}
+                className="rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1"
+              >
+                <Badge variant={profileCompletion.percentage >= 100 ? 'success' : 'information'}>
+                  <FileCheck2 className="h-3 w-3" aria-hidden="true" />
+                  <span>Profile {profileCompletion.percentage}% complete</span>
+                </Badge>
+              </Link>
             ) : null}
           </div>
 
@@ -291,6 +301,7 @@ const StudentDashboard = () => {
               hint={card.hint}
               icon={card.icon}
               iconClass={card.iconClass}
+              to={card.to}
             />
           )
         )}
@@ -307,6 +318,7 @@ const StudentDashboard = () => {
             error={appsState.error}
             onRetry={fetchApplicationsSection}
             onBrowseJobs={() => navigate('/jobs')}
+            onSelectStatus={(status) => navigate(`/applications?status=${status}`)}
           />
 
           {/* Section D: Latest Job Opportunities */}

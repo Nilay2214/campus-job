@@ -1,46 +1,76 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Briefcase, Home, SearchX } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import Button from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+
+const ROLE_DASHBOARD = {
+  STUDENT: { to: '/dashboard', label: 'Go to Dashboard' },
+  RECRUITER: { to: '/recruiter/dashboard', label: 'Go to Recruiter Dashboard' },
+  ADMIN: { to: '/admin/dashboard', label: 'Go to Admin Dashboard' },
+};
 
 /**
  * NotFound
- * 404 fallback page shown for unknown routes.
+ * 404 fallback page styled with the CampusJobs light design system and role-aware navigation.
  */
 const NotFound = () => {
   const navigate = useNavigate();
+  const { isAuthenticated, role } = useAuth();
+
+  const normalizedRole = role ? String(role).toUpperCase() : '';
+  const primaryDestination =
+    isAuthenticated && ROLE_DASHBOARD[normalizedRole]
+      ? ROLE_DASHBOARD[normalizedRole]
+      : { to: '/', label: 'Go to Home' };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 flex items-center justify-center p-4">
-      <div className="max-w-lg w-full bg-slate-900 border border-slate-800 rounded-xl shadow-sm p-8 text-center">
-        <div className="mx-auto w-16 h-16 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            className="w-8 h-8 text-slate-400"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 9l6 6M15 9l-6 6" />
-          </svg>
+    <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4 text-[#0F172A]">
+      <Card className="w-full max-w-lg p-8 text-center">
+        <div className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
+          <SearchX className="h-8 w-8" aria-hidden="true" />
         </div>
 
-        <h1 className="mt-5 text-3xl font-bold">404</h1>
-        <p className="mt-2 text-slate-300">Page not found</p>
-        <p className="mt-1 text-sm text-slate-400">
-          The page you are looking for does not exist or has been moved.
+        <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-[#2563EB]">
+          Error 404
+        </p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight text-[#0F172A]">Page not found</h1>
+        <p className="mt-2 text-sm leading-6 text-[#64748B]">
+          The page you are looking for does not exist, was moved, or is unavailable for your
+          account.
         </p>
 
-        <button
-          type="button"
-          onClick={() => navigate('/dashboard')}
-          className="mt-6 rounded-lg px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-400"
-          aria-label="Go to dashboard"
-        >
-          Go to Dashboard
-        </button>
-      </div>
+        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => navigate(primaryDestination.to)}
+            className="min-h-[42px]"
+          >
+            <Home className="h-4 w-4" aria-hidden="true" />
+            <span>{primaryDestination.label}</span>
+          </Button>
+
+          <Link
+            to="/jobs"
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+          >
+            <Briefcase className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+            <span>Browse Jobs</span>
+          </Link>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(-1)}
+            className="min-h-[42px]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Go Back</span>
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 };

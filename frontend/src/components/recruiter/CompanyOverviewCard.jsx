@@ -116,22 +116,49 @@ export const CompanyOverviewCard = React.memo(
               </div>
             </div>
 
-            <ul className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-4">
-              {overview.items.map((item) => (
-                <li key={item.key} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="flex items-center gap-2 text-[#0F172A]">
-                    {item.ok ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" aria-hidden="true" />
+            <ul className="mt-4 space-y-1 border-t border-[#E2E8F0] pt-4" aria-label="Company setup checklist">
+              {overview.items.map((item) => {
+                const rowContent = (
+                  <>
+                    <span className="flex items-center gap-2 text-[#0F172A]">
+                      {item.ok ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#16A34A]" aria-hidden="true" />
+                      ) : (
+                        <Circle className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                      )}
+                      <span>{item.label}</span>
+                    </span>
+                    <span
+                      className={
+                        item.ok
+                          ? 'font-medium text-[#16A34A]'
+                          : 'font-medium text-[#2563EB]'
+                      }
+                    >
+                      {item.ok ? 'Complete' : 'Complete now'}
+                    </span>
+                  </>
+                );
+
+                return (
+                  <li key={item.key}>
+                    {onManageCompany ? (
+                      <button
+                        type="button"
+                        onClick={onManageCompany}
+                        aria-label={`${item.label}: ${item.ok ? 'Complete' : 'Missing'}. Open company profile`}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left text-xs transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                      >
+                        {rowContent}
+                      </button>
                     ) : (
-                      <Circle className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
+                      <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+                        {rowContent}
+                      </div>
                     )}
-                    <span>{item.label}</span>
-                  </span>
-                  <span className={item.ok ? 'font-medium text-[#16A34A]' : 'text-[#64748B]'}>
-                    {item.ok ? 'Complete' : 'Missing'}
-                  </span>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
 
             <Button

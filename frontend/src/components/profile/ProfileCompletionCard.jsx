@@ -99,26 +99,51 @@ const ProfileCompletionCard = ({
             </div>
           </div>
 
-          <ul className="mt-5 space-y-2.5 border-t border-[#E2E8F0] pt-4" aria-label="Profile checklist">
-            {items.map((item) => (
-              <li key={item.key} className="flex items-center justify-between gap-2 text-sm">
-                <span className="flex min-w-0 items-center gap-2 text-[#0F172A]">
-                  {item.ok ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" aria-hidden="true" />
+          <ul className="mt-5 space-y-1.5 border-t border-[#E2E8F0] pt-4" aria-label="Profile checklist">
+            {items.map((item) => {
+              const isResumeItem = item.key === 'resumeUrl';
+              const handleItemClick = isResumeItem ? onUploadResume : onEditProfile;
+              const rowContent = (
+                <>
+                  <span className="flex min-w-0 items-center gap-2 text-[#0F172A]">
+                    {item.ok ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" aria-hidden="true" />
+                    ) : (
+                      <Circle className="h-4 w-4 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <span
+                    className={`shrink-0 text-xs font-medium ${
+                      item.ok ? 'text-[#16A34A]' : 'text-[#2563EB]'
+                    }`}
+                  >
+                    {item.ok ? 'Complete' : isResumeItem ? 'Upload' : 'Complete now'}
+                  </span>
+                </>
+              );
+
+              return (
+                <li key={item.key}>
+                  {handleItemClick ? (
+                    <button
+                      type="button"
+                      onClick={handleItemClick}
+                      aria-label={`${item.label}: ${item.ok ? 'Complete' : 'Missing'}. ${
+                        isResumeItem ? 'Go to resume upload' : 'Go to profile settings'
+                      }`}
+                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left text-sm transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                    >
+                      {rowContent}
+                    </button>
                   ) : (
-                    <Circle className="h-4 w-4 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                    <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+                      {rowContent}
+                    </div>
                   )}
-                  <span className="truncate">{item.label}</span>
-                </span>
-                <span
-                  className={`shrink-0 text-xs font-medium ${
-                    item.ok ? 'text-[#16A34A]' : 'text-[#64748B]'
-                  }`}
-                >
-                  {item.ok ? 'Complete' : 'Missing'}
-                </span>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
 
           {!hasResume ? (

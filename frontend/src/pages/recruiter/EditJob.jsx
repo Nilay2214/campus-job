@@ -10,49 +10,22 @@ import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import Skeleton from '../../components/ui/Skeleton';
 import Textarea from '../../components/ui/Textarea';
-import { extractSectionError } from '../../utils/recruiterDashboardUtils';
+import {
+  extractSectionError,
+  MIN_JOB_TITLE_LENGTH,
+  normalizeSkillsInput,
+  toDateOnly,
+  toLocalDateTime,
+  validateRecruiterJobForm,
+} from '../../utils/recruiterDashboardUtils';
 
-const MIN_TITLE_LENGTH = 3;
 const STATUS_OPTIONS = ['ACTIVE', 'CLOSED', 'DRAFT'];
-
-const isValidFutureOrToday = (value) => {
-  if (!value) return false;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return false;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(d);
-  target.setHours(0, 0, 0, 0);
-  return target.getTime() >= today.getTime();
-};
 
 const toSkillString = (value) => {
   if (value == null) return '';
   if (Array.isArray(value)) return value.filter(Boolean).join(', ');
   return String(value);
 };
-
-const toLocalDateTime = (dateOnly) => {
-  if (!dateOnly) return null;
-  return `${dateOnly}T23:59:59`;
-};
-
-const toDateOnly = (value) => {
-  if (!value) return '';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
-
-const fromSkillString = (value) =>
-  String(value ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .join(', ');
 
 const EditJob = () => {
   const navigate = useNavigate();
@@ -159,36 +132,10 @@ const EditJob = () => {
     fetchJob();
   }, [fetchJob]);
 
-  const validation = useMemo(() => {
-    const title = String(form.title ?? '').trim();
-    if (!title) return 'Job Title is required.';
-    if (title.length < MIN_TITLE_LENGTH) {
-      return `Job Title must be at least ${MIN_TITLE_LENGTH} characters.`;
-    }
-
-    const location = String(form.location ?? '').trim();
-    if (!location) return 'Location is required.';
-
-    const salaryMin = Number(form.salaryMin);
-    if (form.salaryMin === '' || !Number.isFinite(salaryMin) || salaryMin <= 0) {
-      return 'Minimum salary must be greater than 0.';
-    }
-
-    const salaryMax = Number(form.salaryMax);
-    if (form.salaryMax === '' || !Number.isFinite(salaryMax) || salaryMax <= 0) {
-      return 'Maximum salary is required and must be greater than 0.';
-    }
-    if (salaryMax < salaryMin) return 'Salary Max must be >= Salary Min.';
-
-    const description = String(form.description ?? '').trim();
-    if (!description) return 'Job Description is required.';
-
-    if (!isValidFutureOrToday(form.deadline)) {
-      return 'Application Deadline must be today or in the future.';
-    }
-
-    return '';
-  }, [form]);
+  const validation = useMemo(
+    () => validateRecruiterJobForm(form, { requireCompanyId: false }),
+    [form]
+  );
 
   const canSubmit = !fetching && !saving && !validation && Boolean(jobId);
 
@@ -217,7 +164,7 @@ const EditJob = () => {
         workMode: String(form.workMode ?? 'ONSITE'),
         salaryMin: Number(form.salaryMin),
         salaryMax: Number(form.salaryMax),
-        requiredSkills: fromSkillString(form.requiredSkills),
+        requiredSkills: normalizeSkillsInput(form.requiredSkills),
         description: String(form.description ?? '').trim(),
         eligibility: String(form.eligibility ?? '').trim(),
         deadline: toLocalDateTime(form.deadline),
@@ -227,7 +174,7 @@ const EditJob = () => {
       await updateRecruiterJob(jobId, payload);
       if (!mountedRef.current) return;
       toast.success('Job updated successfully');
-      navigate('/recruiter/manage-jobs');
+      navigate('/recruiter/jobs');
     } catch (err) {
       if (!mountedRef.current || err?.status === 401) return;
       const msg = extractSectionError(err, 'Failed to update job');
@@ -331,7 +278,7 @@ const EditJob = () => {
               onChange={(e) => setField('title', e.target.value)}
               aria-label="Job title"
               required
-              minLength={MIN_TITLE_LENGTH}
+              minLength={MIN_JOB_TITLE_LENGTH}
             />
 
             <Input
@@ -504,7 +451,7 @@ const EditJob = () => {
           <Button
             type="button"
             variant="outline"
-            onClick={() => navigate('/recruiter/manage-jobs')}
+            onClick={() => navigate('/recruiter/jobs')}
             disabled={saving}
             aria-label="Cancel"
             className="min-h-[42px] w-full sm:w-auto"

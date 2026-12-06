@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Award,
   Briefcase,
@@ -29,6 +30,7 @@ const escapeCsvCell = (value) => {
 };
 
 const Reports = () => {
+  const navigate = useNavigate();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -242,6 +244,7 @@ const Reports = () => {
           hint="Registered candidates"
           icon={<GraduationCap className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-blue-100 bg-[#EFF6FF] text-[#2563EB]"
+          to="/admin/users?role=STUDENT"
         />
         <StatCard
           title="Total Recruiters"
@@ -249,6 +252,7 @@ const Reports = () => {
           hint={`${report?.totalCompanies ?? 0} companies registered`}
           icon={<UserCheck className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-green-200 bg-green-50 text-[#16A34A]"
+          to="/admin/users?role=RECRUITER"
         />
         <StatCard
           title="Jobs & Active Roles"
@@ -256,6 +260,7 @@ const Reports = () => {
           hint={`${report?.activeJobs ?? 0} currently active`}
           icon={<Briefcase className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-amber-200 bg-amber-50 text-[#D97706]"
+          to="/admin/analytics"
         />
         <StatCard
           title="Selected Placements"
@@ -263,6 +268,7 @@ const Reports = () => {
           hint={`Out of ${report?.totalApplications ?? 0} total applications`}
           icon={<Award className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-slate-200 bg-slate-100 text-[#172554]"
+          to="/admin/analytics"
         />
       </section>
 
@@ -282,9 +288,12 @@ const Reports = () => {
           {funnelStages.map((stage) => {
             const Icon = stage.icon;
             return (
-              <div
+              <button
                 key={stage.label}
-                className="rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-4"
+                type="button"
+                onClick={() => navigate('/admin/analytics')}
+                aria-label={`${stage.label}: ${stage.count} (${stage.pct}%). View placement analytics`}
+                className="w-full cursor-pointer rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-left transition-all duration-150 hover:border-slate-300 hover:bg-white hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
@@ -300,7 +309,7 @@ const Reports = () => {
                     style={{ width: `${stage.count === 0 ? 0 : Math.max(4, stage.pct)}%` }}
                   />
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -340,13 +349,31 @@ const Reports = () => {
                   <tbody className="divide-y divide-[#E2E8F0] bg-white">
                     {topJobs.map((job, idx) => {
                       const statusMeta = getJobStatusMeta(job?.status);
+                      const companyName = job?.companyName || '';
+                      const targetUrl = companyName
+                        ? `/admin/companies?search=${encodeURIComponent(companyName)}`
+                        : '/admin/companies';
                       return (
-                        <tr key={job?.jobId ?? `${job?.title}-${idx}`} className="hover:bg-[#F8FAFC]">
+                        <tr
+                          key={job?.jobId ?? `${job?.title}-${idx}`}
+                          onClick={() => navigate(targetUrl)}
+                          className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                        >
                           <td className="px-6 py-3.5 font-medium text-[#0F172A]">
-                            {job?.title || 'Untitled job'}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(targetUrl);
+                              }}
+                              aria-label={`View employer ${companyName || 'details'} for ${job?.title || 'job'}`}
+                              className="rounded text-left hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                            >
+                              {job?.title || 'Untitled job'}
+                            </button>
                           </td>
                           <td className="px-6 py-3.5 text-[#64748B]">
-                            {job?.companyName || '—'}
+                            {companyName || '—'}
                           </td>
                           <td className="px-6 py-3.5">
                             <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
@@ -364,21 +391,31 @@ const Reports = () => {
               <div className="divide-y divide-[#E2E8F0] sm:hidden">
                 {topJobs.map((job, idx) => {
                   const statusMeta = getJobStatusMeta(job?.status);
+                  const companyName = job?.companyName || '';
+                  const targetUrl = companyName
+                    ? `/admin/companies?search=${encodeURIComponent(companyName)}`
+                    : '/admin/companies';
                   return (
-                    <div key={job?.jobId ?? `${job?.title}-${idx}`} className="space-y-2 px-4 py-3.5">
+                    <button
+                      key={job?.jobId ?? `${job?.title}-${idx}`}
+                      type="button"
+                      onClick={() => navigate(targetUrl)}
+                      aria-label={`View employer ${companyName || 'details'} for ${job?.title || 'job'}`}
+                      className="w-full cursor-pointer space-y-2 px-4 py-3.5 text-left transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate font-medium text-[#0F172A]">
                             {job?.title || 'Untitled job'}
                           </p>
-                          <p className="truncate text-xs text-[#64748B]">{job?.companyName || '—'}</p>
+                          <p className="truncate text-xs text-[#64748B]">{companyName || '—'}</p>
                         </div>
                         <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
                       </div>
                       <p className="text-xs font-semibold text-[#0F172A]">
                         {job?.applicationCount ?? 0} application{Number(job?.applicationCount) === 1 ? '' : 's'}
                       </p>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -408,11 +445,20 @@ const Reports = () => {
               {companiesByJobs.map((company, idx) => {
                 const count = Number(company?.jobCount) || 0;
                 const pct = count === 0 ? 0 : Math.max(6, Math.round((count / maxJobsPerCompany) * 100));
+                const companyName = company?.companyName || '';
+                const targetUrl = companyName
+                  ? `/admin/companies?search=${encodeURIComponent(companyName)}`
+                  : '/admin/companies';
                 return (
-                  <div key={`${company?.companyName || 'company'}-${idx}`} className="px-5 py-3.5 sm:px-6">
+                  <button
+                    key={`${companyName || 'company'}-${idx}`}
+                    type="button"
+                    onClick={() => navigate(targetUrl)}
+                    className="w-full cursor-pointer px-5 py-3.5 text-left transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] sm:px-6"
+                  >
                     <div className="flex items-center justify-between gap-3 text-sm">
                       <span className="truncate font-medium text-[#0F172A]">
-                        {company?.companyName || 'Unknown company'}
+                        {companyName || 'Unknown company'}
                       </span>
                       <span className="shrink-0 font-semibold tabular-nums text-[#0F172A]">
                         {count} job{count === 1 ? '' : 's'}
@@ -421,7 +467,7 @@ const Reports = () => {
                     <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
                       <div className="h-full rounded-full bg-[#172554]" style={{ width: `${pct}%` }} />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>

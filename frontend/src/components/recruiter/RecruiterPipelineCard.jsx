@@ -17,16 +17,38 @@ import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
 
 const PIPELINE_STAGES = [
-  { key: 'pending', label: 'Pending', variant: 'warning', color: '#D97706', Icon: Clock },
+  {
+    key: 'pending',
+    statusKey: 'PENDING',
+    label: 'Pending',
+    variant: 'warning',
+    color: '#D97706',
+    Icon: Clock,
+  },
   {
     key: 'shortlisted',
+    statusKey: 'SHORTLISTED',
     label: 'Shortlisted',
     variant: 'information',
     color: '#2563EB',
     Icon: Sparkles,
   },
-  { key: 'selected', label: 'Selected', variant: 'success', color: '#16A34A', Icon: CheckCircle2 },
-  { key: 'rejected', label: 'Rejected', variant: 'danger', color: '#DC2626', Icon: XCircle },
+  {
+    key: 'selected',
+    statusKey: 'SELECTED',
+    label: 'Selected',
+    variant: 'success',
+    color: '#16A34A',
+    Icon: CheckCircle2,
+  },
+  {
+    key: 'rejected',
+    statusKey: 'REJECTED',
+    label: 'Rejected',
+    variant: 'danger',
+    color: '#DC2626',
+    Icon: XCircle,
+  },
 ];
 
 const RecruiterPipelineCard = ({
@@ -36,11 +58,13 @@ const RecruiterPipelineCard = ({
   error = '',
   onRetry,
   onViewApplications,
+  onSelectStage,
 }) => {
   const safePipeline = pipeline ?? { pending: 0, shortlisted: 0, selected: 0, rejected: 0 };
 
   const chartData = PIPELINE_STAGES.map((stage) => ({
     name: stage.label,
+    statusKey: stage.statusKey,
     count: safePipeline[stage.key] ?? 0,
     color: stage.color,
   }));
@@ -88,20 +112,43 @@ const RecruiterPipelineCard = ({
       ) : (
         <div className="mt-5 space-y-5">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {PIPELINE_STAGES.map(({ key, label, variant, Icon }) => (
-              <div
-                key={key}
-                className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
-              >
-                <Badge variant={variant}>
-                  <Icon className="h-3 w-3" aria-hidden="true" />
-                  <span>{label}</span>
-                </Badge>
-                <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#0F172A]">
-                  {safePipeline[key] ?? 0}
-                </p>
-              </div>
-            ))}
+            {PIPELINE_STAGES.map(({ key, statusKey, label, variant, Icon }) => {
+              const count = safePipeline[key] ?? 0;
+              const tileInner = (
+                <>
+                  <Badge variant={variant}>
+                    <Icon className="h-3 w-3" aria-hidden="true" />
+                    <span>{label}</span>
+                  </Badge>
+                  <p className="mt-2.5 text-2xl font-bold tracking-tight text-[#0F172A]">
+                    {count}
+                  </p>
+                </>
+              );
+
+              if (onSelectStage) {
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => onSelectStage(statusKey)}
+                    aria-label={`View ${label} candidate applications (${count})`}
+                    className="w-full cursor-pointer rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-left transition-all duration-150 hover:border-slate-300 hover:bg-white hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                  >
+                    {tileInner}
+                  </button>
+                );
+              }
+
+              return (
+                <div
+                  key={key}
+                  className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5"
+                >
+                  {tileInner}
+                </div>
+              );
+            })}
           </div>
 
           <div className="min-w-0 rounded-[10px] border border-[#E2E8F0] bg-white p-3.5">
@@ -138,9 +185,24 @@ const RecruiterPipelineCard = ({
                       color: '#0F172A',
                     }}
                   />
-                  <Bar dataKey="count" radius={[0, 6, 6, 0]} barSize={18}>
+                  <Bar
+                    dataKey="count"
+                    radius={[0, 6, 6, 0]}
+                    barSize={18}
+                    cursor={onSelectStage ? 'pointer' : 'default'}
+                    onClick={(entry) => {
+                      const statusKey = entry?.statusKey ?? entry?.payload?.statusKey;
+                      if (statusKey && onSelectStage) {
+                        onSelectStage(statusKey);
+                      }
+                    }}
+                  >
                     {chartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
+                      <Cell
+                        key={entry.name}
+                        fill={entry.color}
+                        cursor={onSelectStage ? 'pointer' : 'default'}
+                      />
                     ))}
                   </Bar>
                 </BarChart>

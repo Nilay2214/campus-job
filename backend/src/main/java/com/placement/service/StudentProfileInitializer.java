@@ -65,7 +65,10 @@ public class StudentProfileInitializer {
                 // Serialize concurrent profile initialization attempts on the parent user row.
                 userRepository.findByIdForUpdate(userId);
 
-                Optional<StudentProfile> current = studentProfileRepository.findWithUserByUserId(userId);
+                // Use a locking/current read (without joining users) so TiDB REPEATABLE-READ
+                // transactions see rows committed by the prior lock holder at for_update_ts
+                // rather than reading a stale start_ts snapshot and triggering a duplicate insert.
+                Optional<StudentProfile> current = studentProfileRepository.findByUserIdForUpdate(userId);
                 if (current.isPresent()) {
                     return current.get();
                 }

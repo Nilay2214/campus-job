@@ -21,6 +21,7 @@ import com.placement.repository.MobileOtpTokenRepository;
 import com.placement.repository.PasswordResetTokenRepository;
 import com.placement.repository.UserRepository;
 import com.placement.validation.PasswordPolicy;
+import com.placement.validation.PhoneNumberNormalizer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
@@ -33,16 +34,30 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 @Service
 @Transactional
@@ -59,6 +74,21 @@ public class AuthService {
     private final SmsService smsService;
     private final ApplicationEventPublisher eventPublisher;
     private final EmailVerificationTokenRepository emailVerificationTokenRepository;
+    private final TransactionTemplate otpRequiresNewTx;
+    private final Clock clock;
+
+    private static final int PHONE_LOCK_STRIPES = 1024;
+    private final ReentrantLock[] phoneLockStripes = createPhoneLockStripes();
+    private final Object dailySmsQuotaLock = new Object();
+    private LocalDate dailySmsQuotaDate;
+    private int dailySmsSentCount = 0;
+
+    /**
+     * Immutable reservation token binding a reserved daily SMS slot to the exact UTC date
+     * on which it was acquired so refunds never decrement a subsequent day's counter.
+     */
+    record DailySmsReservation(LocalDate reservedUtcDate) {
+    }
 
     /**
      * Backward-compatible constructors for unit tests.
@@ -84,6 +114,7 @@ public class AuthService {
                 emailService,
                 mobileOtpTokenRepository,
                 smsService,
+                null,
                 null,
                 null
         );
@@ -112,6 +143,36 @@ public class AuthService {
                 mobileOtpTokenRepository,
                 smsService,
                 eventPublisher,
+                null,
+                null
+        );
+    }
+
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtUtil jwtUtil,
+            LoginAttemptService loginAttemptService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            EmailService emailService,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            SmsService smsService,
+            ApplicationEventPublisher eventPublisher,
+            EmailVerificationTokenRepository emailVerificationTokenRepository
+    ) {
+        this(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtUtil,
+                loginAttemptService,
+                passwordResetTokenRepository,
+                emailService,
+                mobileOtpTokenRepository,
+                smsService,
+                eventPublisher,
+                emailVerificationTokenRepository,
                 null
         );
     }
@@ -128,7 +189,40 @@ public class AuthService {
             MobileOtpTokenRepository mobileOtpTokenRepository,
             SmsService smsService,
             ApplicationEventPublisher eventPublisher,
-            EmailVerificationTokenRepository emailVerificationTokenRepository
+            EmailVerificationTokenRepository emailVerificationTokenRepository,
+            PlatformTransactionManager transactionManager
+    ) {
+        this(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtUtil,
+                loginAttemptService,
+                passwordResetTokenRepository,
+                emailService,
+                mobileOtpTokenRepository,
+                smsService,
+                eventPublisher,
+                emailVerificationTokenRepository,
+                transactionManager,
+                Clock.systemUTC()
+        );
+    }
+
+    AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtUtil jwtUtil,
+            LoginAttemptService loginAttemptService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            EmailService emailService,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            SmsService smsService,
+            ApplicationEventPublisher eventPublisher,
+            EmailVerificationTokenRepository emailVerificationTokenRepository,
+            PlatformTransactionManager transactionManager,
+            Clock clock
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -141,6 +235,15 @@ public class AuthService {
         this.smsService = smsService;
         this.eventPublisher = eventPublisher;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
+        this.clock = clock != null ? clock : Clock.systemUTC();
+        this.dailySmsQuotaDate = LocalDate.now(this.clock.withZone(ZoneOffset.UTC));
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.otpRequiresNewTx = template;
+        } else {
+            this.otpRequiresNewTx = null;
+        }
     }
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -168,6 +271,20 @@ public class AuthService {
 
     @Value("${app.otp.max-resends:3}")
     private int otpMaxResends = 3;
+
+    @Value("${app.otp.hash-secret:}")
+    private String otpHashSecret = "";
+
+    @Value("${app.otp.allowed-country-codes:+91}")
+    private String allowedCountryCodes = "+91";
+
+    /**
+     * In-JVM daily SMS dispatch ceiling per UTC day.
+     * {@code 0} disables SMS dispatch; negative values fail closed.
+     * Note: resets on JVM restart and is not shared across multiple replicas.
+     */
+    @Value("${app.otp.daily-sms-limit:100}")
+    private int dailySmsLimit = 100;
 
     public AuthResponse register(RegisterRequest request) {
         PasswordPolicy.validateNewPassword(request.getPassword());
@@ -468,18 +585,44 @@ public class AuthService {
 
     /**
      * Request a one-time password (OTP) for mobile number authentication.
+     *
+     * <p>Runs outside an outer class-level transaction so the bounded per-phone in-JVM
+     * lock wraps the entire {@code REQUIRES_NEW} transaction (guaranteeing commit/rollback
+     * completes before a peer request for the same number enters). Note: this striped lock
+     * serializes requests within a single application instance only and is not a distributed
+     * lock across multiple instances.</p>
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String requestMobileOtp(String rawPhoneNumber) {
         String normalized = normalizePhoneNumber(rawPhoneNumber);
+        validateAllowedCountryCode(normalized);
+        requireOtpHashSecret();
+        requireSmsDispatchEnabled();
+
+        ReentrantLock phoneLock = lockForPhone(normalized);
+        phoneLock.lock();
+        try {
+            return executeInOtpTransaction(() -> dispatchMobileOtpInTransaction(normalized));
+        } finally {
+            phoneLock.unlock();
+        }
+    }
+
+    private String dispatchMobileOtpInTransaction(String normalized) {
         LocalDateTime now = LocalDateTime.now();
 
-        // 1. Lock any active OTP rows for this phone to serialize concurrent request/resend races.
+        // 1. Lock any active OTP rows for this phone and also check the latest token regardless
+        // of 'used' status so consumed or attempt-exhausted OTPs cannot bypass resend cooldown.
         List<MobileOtpToken> activeTokens = mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate(normalized);
         MobileOtpToken latestActive = (activeTokens != null && !activeTokens.isEmpty()) ? activeTokens.get(0) : null;
+        MobileOtpToken latestAny = mobileOtpTokenRepository.findTopByPhoneNumberOrderByCreatedAtDescIdDesc(normalized)
+                .orElse(null);
 
-        // 2. Cooldown check (must wait cooldown seconds between resends)
-        if (latestActive != null && latestActive.getCreatedAt() != null) {
-            LocalDateTime cooldownEnd = latestActive.getCreatedAt().plusSeconds(otpCooldownSeconds);
+        LocalDateTime mostRecentCreatedAt = latestCreatedAt(latestActive, latestAny);
+
+        // 2. Cooldown check (must wait cooldown seconds between OTP requests, even if prior OTP was used/exhausted)
+        if (mostRecentCreatedAt != null) {
+            LocalDateTime cooldownEnd = mostRecentCreatedAt.plusSeconds(otpCooldownSeconds);
             if (cooldownEnd.isAfter(now)) {
                 long secondsLeft = Math.max(1L, Duration.between(now, cooldownEnd).toSeconds() + 1);
                 throw new RateLimitExceededException(
@@ -513,34 +656,45 @@ public class AuthService {
             }
         }
 
-        // Invalidate older unused tokens atomically
-        if (latestActive != null) {
-            mobileOtpTokenRepository.invalidateActiveTokensForPhone(normalized);
-        }
+        // 5. Reserve daily SMS ceiling BEFORE invalidating existing tokens or saving a new OTP.
+        // Fails closed for dailySmsLimit <= 0 and refunds strictly on the reserved UTC date upon failure.
+        DailySmsReservation quotaReservation = reserveDailySmsSlot();
 
-        // 5. Generate 6-digit cryptographically secure random numeric OTP
-        int numericOtp = 100000 + SECURE_RANDOM.nextInt(900000);
-        String otpString = String.valueOf(numericOtp);
+        try {
+            // Invalidate older unused tokens atomically
+            if (latestActive != null) {
+                mobileOtpTokenRepository.invalidateActiveTokensForPhone(normalized);
+            }
 
-        // 6. Save hashed token (never store raw OTP)
-        MobileOtpToken token = MobileOtpToken.builder()
-                .phoneNumber(normalized)
-                .otpHash(sha256(otpString))
-                .expiry(now.plusMinutes(otpTtlMinutes))
-                .attempts(0)
-                .resendCount(nextResendCount)
-                .used(false)
-                .build();
-        mobileOtpTokenRepository.save(token);
+            // 6. Generate 6-digit cryptographically secure random numeric OTP
+            int numericOtp = 100000 + SECURE_RANDOM.nextInt(900000);
+            String otpString = String.valueOf(numericOtp);
 
-        // 7. Send via configured SMS service; fail safely if delivery fails in prod
-        boolean delivered = smsService.sendOtp(normalized,
-                "Your Campus Job verification code is " + otpString + ". Valid for " + otpTtlMinutes + " minutes.");
-        if (!delivered) {
+            // 7. Save HMAC-SHA256 hashed token (never store raw OTP)
+            MobileOtpToken token = MobileOtpToken.builder()
+                    .phoneNumber(normalized)
+                    .otpHash(hmacSha256Otp(normalized, otpString))
+                    .expiry(now.plusMinutes(otpTtlMinutes))
+                    .attempts(0)
+                    .resendCount(nextResendCount)
+                    .used(false)
+                    .build();
+            mobileOtpTokenRepository.save(token);
+
+            // 8. Dispatch via configured SMS service; refund quota slot on failure.
+            boolean delivered = smsService.sendOtp(normalized,
+                    "Your Campus Job verification code is " + otpString + ". Valid for " + otpTtlMinutes + " minutes.");
+            if (!delivered) {
+                throw new ServiceUnavailableException("Unable to dispatch verification code right now. Please try again later.");
+            }
+            return "OTP has been sent to your mobile number.";
+        } catch (ServiceUnavailableException ex) {
+            releaseDailySmsSlot(quotaReservation);
+            throw ex;
+        } catch (RuntimeException ex) {
+            releaseDailySmsSlot(quotaReservation);
             throw new ServiceUnavailableException("Unable to dispatch verification code right now. Please try again later.");
         }
-
-        return "OTP has been sent to your mobile number.";
     }
 
     /**
@@ -555,6 +709,8 @@ public class AuthService {
             throw new InvalidOtpException("OTP is required");
         }
         String normalized = normalizePhoneNumber(rawPhoneNumber);
+        validateAllowedCountryCode(normalized);
+        requireOtpHashSecret();
         LocalDateTime now = LocalDateTime.now();
 
         List<MobileOtpToken> activeTokens = mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate(normalized);
@@ -573,7 +729,7 @@ public class AuthService {
             throw new InvalidOtpException("Too many invalid attempts. This OTP is no longer valid. Please request a new one.");
         }
 
-        String inputHash = sha256(rawOtp.trim());
+        String inputHash = hmacSha256Otp(normalized, rawOtp.trim());
         if (!constantTimeEquals(inputHash, token.getOtpHash())) {
             mobileOtpTokenRepository.incrementFailedAttempts(token.getId(), otpMaxAttempts);
             int updatedAttempts = token.getAttempts() + 1;
@@ -639,6 +795,12 @@ public class AuthService {
             throw new IllegalArgumentException("Email is required");
         }
 
+        // Synthetic mobile-only accounts (@phone.campusjob.local) cannot receive email;
+        // return the standard anti-enumeration response without invoking SMTP.
+        if (email.endsWith(WelcomeEmailEventListener.SYNTHETIC_PHONE_EMAIL_DOMAIN)) {
+            return "If that email address is registered, a password reset link has been sent.";
+        }
+
         // Fail safely before user lookup if SMTP is unconfigured in production (preserves anti-enumeration)
         if (emailService.isProductionWithoutEmail()) {
             throw new ServiceUnavailableException("Password reset email service is currently unavailable.");
@@ -647,6 +809,8 @@ public class AuthService {
         userRepository.findByEmail(email)
                 .or(() -> userRepository.findByEmailIgnoreCase(email))
                 .filter(User::isEnabled)
+                .filter(u -> u.getEmail() != null
+                        && !u.getEmail().trim().toLowerCase().endsWith(WelcomeEmailEventListener.SYNTHETIC_PHONE_EMAIL_DOMAIN))
                 .ifPresent(user -> {
                     // Invalidate any previously issued unused reset tokens for this user
                     passwordResetTokenRepository.invalidateAllUnusedForUser(user.getId());
@@ -728,22 +892,128 @@ public class AuthService {
     }
 
     public String normalizePhoneNumber(String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("Phone number is required");
+        return PhoneNumberNormalizer.normalize(raw);
+    }
+
+    private void validateAllowedCountryCode(String canonicalPhone) {
+        List<String> allowed = allowedCountryCodes == null
+                ? List.of("+91")
+                : Arrays.stream(allowedCountryCodes.split(","))
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .toList();
+        if (!PhoneNumberNormalizer.matchesAllowedCountry(canonicalPhone, allowed)) {
+            throw new IllegalArgumentException("Mobile OTP is not supported for this country code.");
         }
-        String cleaned = raw.replaceAll("[\\s\\-\\(\\)]", "").trim();
-        if (!cleaned.startsWith("+")) {
-            // Default to India (+91) if 10 digits
-            if (cleaned.matches("^\\d{10}$")) {
-                cleaned = "+91" + cleaned;
-            } else {
-                cleaned = "+" + cleaned;
+    }
+
+    private void requireOtpHashSecret() {
+        if (otpHashSecret == null || otpHashSecret.isBlank()) {
+            throw new ServiceUnavailableException("Mobile OTP service is currently unavailable.");
+        }
+    }
+
+    String hmacSha256Otp(String normalizedPhone, String rawOtp) {
+        requireOtpHashSecret();
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec keySpec = new SecretKeySpec(otpHashSecret.trim().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            mac.init(keySpec);
+            byte[] hash = mac.doFinal(("mobile-otp:" + normalizedPhone + ":" + rawOtp).getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException | InvalidKeyException ex) {
+            throw new IllegalStateException("HmacSHA256 not available", ex);
+        }
+    }
+
+    private void requireSmsDispatchEnabled() {
+        if (dailySmsLimit <= 0) {
+            throw new ServiceUnavailableException("Mobile OTP service is currently unavailable.");
+        }
+    }
+
+    /**
+     * Atomically reserves one SMS dispatch slot for the current UTC day.
+     * Fails closed when {@code dailySmsLimit <= 0} (0 disables SMS dispatch; negative values are rejected)
+     * and enforces the configured daily ceiling per JVM instance.
+     */
+    DailySmsReservation reserveDailySmsSlot() {
+        requireSmsDispatchEnabled();
+        synchronized (dailySmsQuotaLock) {
+            requireSmsDispatchEnabled();
+            ZonedDateTime nowUtc = ZonedDateTime.now(clock).withZoneSameInstant(ZoneOffset.UTC);
+            LocalDate todayUtc = nowUtc.toLocalDate();
+            if (!todayUtc.equals(dailySmsQuotaDate)) {
+                dailySmsQuotaDate = todayUtc;
+                dailySmsSentCount = 0;
+            }
+            if (dailySmsSentCount >= dailySmsLimit) {
+                long secondsToMidnight = Math.max(
+                        60L,
+                        Duration.between(nowUtc, todayUtc.plusDays(1).atStartOfDay(ZoneOffset.UTC)).toSeconds()
+                );
+                throw new RateLimitExceededException(
+                        "Daily SMS verification limit reached. Please try again later.",
+                        secondsToMidnight
+                );
+            }
+            dailySmsSentCount++;
+            return new DailySmsReservation(todayUtc);
+        }
+    }
+
+    /**
+     * Refunds a previously reserved SMS slot only if the quota tracker is still on the exact
+     * UTC date recorded inside {@code reservation}, preventing day-D failures from decrementing
+     * day-(D+1) counts and clamping at zero.
+     */
+    void releaseDailySmsSlot(DailySmsReservation reservation) {
+        if (reservation == null || reservation.reservedUtcDate() == null) {
+            return;
+        }
+        synchronized (dailySmsQuotaLock) {
+            if (reservation.reservedUtcDate().equals(dailySmsQuotaDate) && dailySmsSentCount > 0) {
+                dailySmsSentCount--;
             }
         }
-        if (!cleaned.matches("^\\+[1-9]\\d{7,14}$")) {
-            throw new IllegalArgumentException("Invalid phone number format. Must be E.164 (e.g. +919876543210)");
+    }
+
+    int getDailySmsSentCountForDate(LocalDate utcDate) {
+        synchronized (dailySmsQuotaLock) {
+            return utcDate != null && utcDate.equals(dailySmsQuotaDate) ? dailySmsSentCount : 0;
         }
-        return cleaned;
+    }
+
+    private static LocalDateTime latestCreatedAt(MobileOtpToken a, MobileOtpToken b) {
+        LocalDateTime t1 = a != null ? a.getCreatedAt() : null;
+        LocalDateTime t2 = b != null ? b.getCreatedAt() : null;
+        if (t1 == null) return t2;
+        if (t2 == null) return t1;
+        return t1.isAfter(t2) ? t1 : t2;
+    }
+
+    private <T> T executeInOtpTransaction(Supplier<T> action) {
+        if (otpRequiresNewTx == null) {
+            return action.get();
+        }
+        return otpRequiresNewTx.execute(status -> action.get());
+    }
+
+    private ReentrantLock lockForPhone(String normalizedPhone) {
+        int index = (normalizedPhone.hashCode() & Integer.MAX_VALUE) % PHONE_LOCK_STRIPES;
+        return phoneLockStripes[index];
+    }
+
+    private static ReentrantLock[] createPhoneLockStripes() {
+        ReentrantLock[] stripes = new ReentrantLock[PHONE_LOCK_STRIPES];
+        for (int i = 0; i < PHONE_LOCK_STRIPES; i++) {
+            stripes[i] = new ReentrantLock();
+        }
+        return stripes;
     }
 
     private String generateSecureToken() {

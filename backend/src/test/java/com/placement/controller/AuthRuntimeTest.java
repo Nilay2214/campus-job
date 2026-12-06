@@ -73,6 +73,18 @@ class AuthRuntimeTest {
     @org.springframework.beans.factory.annotation.Value("${app.jwt.secret}")
     private String jwtSecret;
 
+    @org.springframework.beans.factory.annotation.Value("${app.otp.hash-secret}")
+    private String otpHashSecret;
+
+    private String hmacOtp(String normalizedPhone, String rawOtp) throws Exception {
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(otpHashSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] hashBytes = mac.doFinal(("mobile-otp:" + normalizedPhone + ":" + rawOtp).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(64);
+        for (byte b : hashBytes) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+
     @org.springframework.boot.test.mock.mockito.MockBean
     private com.placement.service.FirebaseTokenVerifier firebaseTokenVerifier;
 
@@ -82,8 +94,16 @@ class AuthRuntimeTest {
         authRateLimitService.resetAll();
     }
 
+    private static final java.util.concurrent.atomic.AtomicLong TEST_PHONE_SEQ =
+            new java.util.concurrent.atomic.AtomicLong(100_000_000L);
+
     private String uniqueEmail(String prefix) {
         return prefix + System.nanoTime() + "@example.com";
+    }
+
+    private String nextTestIndianPhone() {
+        long seq = TEST_PHONE_SEQ.getAndIncrement();
+        return "+919" + String.format("%09d", seq % 1_000_000_000L);
     }
 
     private String registerVerifiedAndLogin(String fullName, String email, String password, String role) throws Exception {
@@ -513,7 +533,7 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: Mobile OTP request and verification creates STUDENT user")
     void mobileOtpEndToEndNewUser() throws Exception {
-        String phone = "+91987" + (System.currentTimeMillis() % 10000000);
+        String phone = nextTestIndianPhone();
         com.placement.dto.MobileOtpRequest request = new com.placement.dto.MobileOtpRequest(phone);
 
         // 1. Request OTP
@@ -524,14 +544,9 @@ RegisterRequest register = new RegisterRequest();
                 .andExpect(jsonPath("$.message").value("OTP has been sent to your mobile number."));
 
         // 2. Set known OTP hash
-        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-        byte[] hashBytes = digest.digest("123456".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        for (byte b : hashBytes) sb.append(String.format("%02x", b));
-
         com.placement.entity.MobileOtpToken token = mobileOtpTokenRepository
                 .findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc(phone).orElseThrow();
-        token.setOtpHash(sb.toString());
+        token.setOtpHash(hmacOtp(phone, "123456"));
         mobileOtpTokenRepository.save(token);
 
         // 3. Verify OTP
@@ -549,7 +564,7 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: Mobile OTP preserves RECRUITER role for existing user")
     void mobileOtpPreservesRecruiterRole() throws Exception {
-        String phone = "+91911" + (System.currentTimeMillis() % 10000000);
+        String phone = nextTestIndianPhone();
         String email = uniqueEmail("recruiter_phone");
         com.placement.entity.User recruiter = com.placement.entity.User.builder()
                 .email(email)
@@ -568,14 +583,9 @@ RegisterRequest register = new RegisterRequest();
                 .andExpect(status().isOk());
 
         // Set hash
-        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-        byte[] hashBytes = digest.digest("654321".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        for (byte b : hashBytes) sb.append(String.format("%02x", b));
-
         com.placement.entity.MobileOtpToken token = mobileOtpTokenRepository
                 .findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc(phone).orElseThrow();
-        token.setOtpHash(sb.toString());
+        token.setOtpHash(hmacOtp(phone, "654321"));
         mobileOtpTokenRepository.save(token);
 
         // Verify OTP
@@ -590,7 +600,7 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: Mobile OTP preserves ADMIN role for existing user")
     void mobileOtpPreservesAdminRole() throws Exception {
-        String phone = "+91922" + (System.currentTimeMillis() % 10000000);
+        String phone = nextTestIndianPhone();
         String email = uniqueEmail("admin_phone");
         com.placement.entity.User admin = com.placement.entity.User.builder()
                 .email(email)
@@ -609,14 +619,9 @@ RegisterRequest register = new RegisterRequest();
                 .andExpect(status().isOk());
 
         // Set hash
-        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-        byte[] hashBytes = digest.digest("998877".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        for (byte b : hashBytes) sb.append(String.format("%02x", b));
-
         com.placement.entity.MobileOtpToken token = mobileOtpTokenRepository
                 .findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc(phone).orElseThrow();
-        token.setOtpHash(sb.toString());
+        token.setOtpHash(hmacOtp(phone, "998877"));
         mobileOtpTokenRepository.save(token);
 
         // Verify OTP
@@ -631,7 +636,7 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: Mobile OTP rejects disabled user account with 401")
     void mobileOtpDisabledUser() throws Exception {
-        String phone = "+91933" + (System.currentTimeMillis() % 10000000);
+        String phone = nextTestIndianPhone();
         String email = uniqueEmail("disabled_phone");
         com.placement.entity.User disabled = com.placement.entity.User.builder()
                 .email(email)
@@ -650,14 +655,9 @@ RegisterRequest register = new RegisterRequest();
                 .andExpect(status().isOk());
 
         // Set hash
-        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-        byte[] hashBytes = digest.digest("111111".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        for (byte b : hashBytes) sb.append(String.format("%02x", b));
-
         com.placement.entity.MobileOtpToken token = mobileOtpTokenRepository
                 .findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc(phone).orElseThrow();
-        token.setOtpHash(sb.toString());
+        token.setOtpHash(hmacOtp(phone, "111111"));
         mobileOtpTokenRepository.save(token);
 
         // Verify OTP
@@ -671,7 +671,7 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: Mobile OTP rejects invalid OTP with 401")
     void mobileOtpInvalidOtp() throws Exception {
-        String phone = "+91944" + (System.currentTimeMillis() % 10000000);
+        String phone = nextTestIndianPhone();
 
         // Request OTP
         mockMvc.perform(post("/api/auth/mobile/request-otp")
@@ -1281,11 +1281,11 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: OTP failed attempts persist across 401 exceptions and concurrent verify succeeds only once")
     void otpFailedAttemptPersistenceAndConcurrentSingleUse() throws Exception {
-        String phone = "+9198" + String.format("%08d", System.nanoTime() % 100_000_000L);
+        String phone = nextTestIndianPhone();
         String rawOtp = "654321";
         com.placement.entity.MobileOtpToken saved = mobileOtpTokenRepository.save(com.placement.entity.MobileOtpToken.builder()
                 .phoneNumber(phone)
-                .otpHash(sha256Hex(rawOtp))
+                .otpHash(hmacOtp(phone, rawOtp))
                 .expiry(java.time.LocalDateTime.now().plusMinutes(5))
                 .attempts(0)
                 .resendCount(0)
@@ -1334,7 +1334,7 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: OTP cooldown and max-resend limits return 429 with Retry-After")
     void otpCooldownAndMaxResendReturn429() throws Exception {
-        String phone = "+9197" + String.format("%08d", System.nanoTime() % 100_000_000L);
+        String phone = nextTestIndianPhone();
 
         mockMvc.perform(post("/api/auth/mobile/request-otp")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -1375,7 +1375,7 @@ RegisterRequest register = new RegisterRequest();
     @Test
     @DisplayName("H2: TokenCleanupService removes stale tokens while preserving recent hourly OTP audit trail")
     void tokenCleanupRemovesStaleTokensSafely() throws Exception {
-        String phone = "+9196" + String.format("%08d", System.nanoTime() % 100_000_000L);
+        String phone = nextTestIndianPhone();
 
         com.placement.entity.MobileOtpToken staleOtp = mobileOtpTokenRepository.save(com.placement.entity.MobileOtpToken.builder()
                 .phoneNumber(phone)

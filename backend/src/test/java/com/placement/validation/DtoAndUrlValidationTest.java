@@ -2,6 +2,8 @@ package com.placement.validation;
 
 import com.placement.dto.CompanyRequest;
 import com.placement.dto.JobRequest;
+import com.placement.dto.MobileOtpRequest;
+import com.placement.dto.MobileOtpVerifyRequest;
 import com.placement.dto.StudentProfileRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -97,5 +99,43 @@ class DtoAndUrlValidationTest {
         req.setStatus("ACTIVE");
         req.setSalaryMax(new BigDecimal("400000"));
         assertFalse(validator.validate(req).isEmpty());
+    }
+
+    @Test
+    void mobileOtpRequests_acceptFormattedIndianAndInternationalE164_andRejectMalformed() {
+        String[] validPhones = {
+                "+91 9876543210",
+                "98765-43210",
+                "(+91) 98765-43210",
+                "9876543210",
+                "+919876543210",
+                "+1 415-555-2671"
+        };
+        for (String phone : validPhones) {
+            assertTrue(validator.validate(new MobileOtpRequest(phone)).isEmpty(),
+                    "Expected valid MobileOtpRequest for: " + phone);
+            assertTrue(validator.validate(new MobileOtpVerifyRequest(phone, "123456")).isEmpty(),
+                    "Expected valid MobileOtpVerifyRequest for: " + phone);
+        }
+
+        String[] invalidPhones = {
+                "",
+                "123",
+                "4155552671",
+                "0123456789",
+                "+91 12345",
+                "+91 1234567890",
+                "91+9876543210",
+                "invalid-phone"
+        };
+        for (String phone : invalidPhones) {
+            assertFalse(validator.validate(new MobileOtpRequest(phone)).isEmpty(),
+                    "Expected violation on MobileOtpRequest for: " + phone);
+            assertFalse(validator.validate(new MobileOtpVerifyRequest(phone, "123456")).isEmpty(),
+                    "Expected violation on MobileOtpVerifyRequest for: " + phone);
+        }
+
+        assertFalse(validator.validate(new MobileOtpVerifyRequest("+91 9876543210", "12345")).isEmpty());
+        assertFalse(validator.validate(new MobileOtpVerifyRequest("+91 9876543210", "abcdef")).isEmpty());
     }
 }

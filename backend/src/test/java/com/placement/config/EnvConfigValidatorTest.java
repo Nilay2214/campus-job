@@ -116,4 +116,58 @@ class EnvConfigValidatorTest {
         assertTrue(ex.getMessage().contains("localhost"));
         assertTrue(ex.getMessage().contains("placeholder"));
     }
+
+    @Test
+    void smsProviderEnabledRequiresStrongOtpHashSecretInProdWithoutLeakingSecret() {
+        MockEnvironment missingSecretEnv = validProdEnv();
+        missingSecretEnv.setProperty("app.twilio.required", "true");
+        missingSecretEnv.setProperty("TWILIO_ACCOUNT_SID", "AC_test_sid");
+        missingSecretEnv.setProperty("TWILIO_AUTH_TOKEN", "twilio_test_token");
+        missingSecretEnv.setProperty("TWILIO_PHONE_NUMBER", "+15551234567");
+
+        IllegalStateException missingEx = assertThrows(IllegalStateException.class,
+                () -> new EnvConfigValidator(missingSecretEnv).validate());
+        assertTrue(missingEx.getMessage().contains("OTP_HASH_SECRET"));
+
+        MockEnvironment weakSecretEnv = validProdEnv();
+        String weakSecret = "too-short-otp";
+        weakSecretEnv.setProperty("app.twilio.required", "true");
+        weakSecretEnv.setProperty("TWILIO_ACCOUNT_SID", "AC_test_sid");
+        weakSecretEnv.setProperty("TWILIO_AUTH_TOKEN", "twilio_test_token");
+        weakSecretEnv.setProperty("TWILIO_PHONE_NUMBER", "+15551234567");
+        weakSecretEnv.setProperty("app.otp.hash-secret", weakSecret);
+
+        IllegalStateException weakEx = assertThrows(IllegalStateException.class,
+                () -> new EnvConfigValidator(weakSecretEnv).validate());
+        assertTrue(weakEx.getMessage().contains("OTP_HASH_SECRET"));
+        assertFalse(weakEx.getMessage().contains(weakSecret));
+
+        MockEnvironment validSmsEnv = validProdEnv();
+        validSmsEnv.setProperty("app.twilio.required", "true");
+        validSmsEnv.setProperty("TWILIO_ACCOUNT_SID", "AC_test_sid");
+        validSmsEnv.setProperty("TWILIO_AUTH_TOKEN", "twilio_test_token");
+        validSmsEnv.setProperty("TWILIO_PHONE_NUMBER", "+15551234567");
+        validSmsEnv.setProperty("app.otp.hash-secret", "M9xQ4wL7pZ2vB8nK1cR6tY3hF5jD0sG2aP4uN7eW9q=");
+        assertDoesNotThrow(() -> new EnvConfigValidator(validSmsEnv).validate());
+    }
+
+    @Test
+    void negativeOrInvalidDailySmsLimitFailsProdStartupWhileZeroIsPermittedToDisableSms() {
+        MockEnvironment zeroEnv = validProdEnv();
+        zeroEnv.setProperty("app.otp.daily-sms-limit", "0");
+        assertDoesNotThrow(() -> new EnvConfigValidator(zeroEnv).validate());
+
+        MockEnvironment negativeEnv = validProdEnv();
+        negativeEnv.setProperty("app.otp.daily-sms-limit", "-1");
+        IllegalStateException negEx = assertThrows(IllegalStateException.class,
+                () -> new EnvConfigValidator(negativeEnv).validate());
+        assertTrue(negEx.getMessage().contains("OTP_DAILY_SMS_LIMIT"));
+        assertFalse(negEx.getMessage().contains("-1"));
+
+        MockEnvironment invalidEnv = validProdEnv();
+        invalidEnv.setProperty("app.otp.daily-sms-limit", "not-a-number");
+        IllegalStateException invalidEx = assertThrows(IllegalStateException.class,
+                () -> new EnvConfigValidator(invalidEnv).validate());
+        assertTrue(invalidEx.getMessage().contains("OTP_DAILY_SMS_LIMIT"));
+    }
 }

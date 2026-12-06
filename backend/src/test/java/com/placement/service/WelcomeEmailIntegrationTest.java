@@ -390,7 +390,7 @@ class WelcomeEmailIntegrationTest {
         String phone = "+919876543299";
         mobileOtpTokenRepository.save(MobileOtpToken.builder()
                 .phoneNumber(phone)
-                .otpHash(sha256("123456"))
+                .otpHash(authService.hmacSha256Otp(phone, "123456"))
                 .expiry(LocalDateTime.now().plusMinutes(5))
                 .attempts(0)
                 .resendCount(0)

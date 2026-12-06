@@ -32,14 +32,30 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -81,6 +97,8 @@ class AuthServiceTest {
     @Mock
     private EmailVerificationTokenRepository emailVerificationTokenRepository;
 
+    private static final String TEST_OTP_HASH_SECRET = "test-only-otp-hmac-secret-not-for-production-0000000000";
+
     private AuthService authService;
 
     @BeforeEach
@@ -98,6 +116,13 @@ class AuthServiceTest {
                 eventPublisher,
                 emailVerificationTokenRepository
         );
+        ReflectionTestUtils.setField(authService, "otpHashSecret", TEST_OTP_HASH_SECRET);
+        ReflectionTestUtils.setField(authService, "allowedCountryCodes", "+91");
+        ReflectionTestUtils.setField(authService, "dailySmsLimit", 100);
+    }
+
+    private String hmacOtp(String normalizedPhone, String rawOtp) {
+        return authService.hmacSha256Otp(normalizedPhone, rawOtp);
     }
 
     private String sha256(String value) {
@@ -326,6 +351,242 @@ class AuthServiceTest {
     void requestMobileOtp_whenInvalidPhone_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> authService.requestMobileOtp("123"));
         assertThrows(IllegalArgumentException.class, () -> authService.requestMobileOtp("invalid-phone-abc"));
+        // Non-Indian 10-digit number without country code must NOT silently route to +91
+        assertThrows(IllegalArgumentException.class, () -> authService.requestMobileOtp("4155552671"));
+    }
+
+    @Test
+    void requestMobileOtp_normalizesFormattedIndianInputsAndRejectsUnsupportedCountries() {
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(Collections.emptyList());
+        when(mobileOtpTokenRepository.findTopByPhoneNumberOrderByCreatedAtDescIdDesc("+919876543210"))
+                .thenReturn(Optional.empty());
+        when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(eq("+919876543210"), any())).thenReturn(0L);
+        when(smsService.sendOtp(eq("+919876543210"), anyString())).thenReturn(true);
+
+        String message = authService.requestMobileOtp("(+91) 98765-43210");
+        assertEquals("OTP has been sent to your mobile number.", message);
+
+        ArgumentCaptor<MobileOtpToken> captor = ArgumentCaptor.forClass(MobileOtpToken.class);
+        verify(mobileOtpTokenRepository).save(captor.capture());
+        assertEquals("+919876543210", captor.getValue().getPhoneNumber());
+        assertEquals(64, captor.getValue().getOtpHash().length());
+
+        // Unsupported international number rejected before OTP generation or SMS dispatch
+        assertThrows(IllegalArgumentException.class, () -> authService.requestMobileOtp("+14155552671"));
+        verify(smsService, times(1)).sendOtp(anyString(), anyString());
+    }
+
+    @Test
+    void requestMobileOtp_whenCooldownActiveFromConsumedToken_throwsRateLimitExceeded() {
+        MobileOtpToken consumedRecent = MobileOtpToken.builder()
+                .phoneNumber("+919876543210")
+                .createdAt(LocalDateTime.now().minusSeconds(15))
+                .used(true)
+                .build();
+
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate("+919876543210"))
+                .thenReturn(Collections.emptyList());
+        when(mobileOtpTokenRepository.findTopByPhoneNumberOrderByCreatedAtDescIdDesc("+919876543210"))
+                .thenReturn(Optional.of(consumedRecent));
+
+        RateLimitExceededException ex = assertThrows(RateLimitExceededException.class,
+                () -> authService.requestMobileOtp("+919876543210"));
+        assertTrue(ex.getMessage().contains("Please wait"));
+        verify(smsService, never()).sendOtp(anyString(), anyString());
+    }
+
+    @Test
+    void requestMobileOtp_whenOtpSecretMissing_failsClosed() {
+        ReflectionTestUtils.setField(authService, "otpHashSecret", "");
+        assertThrows(ServiceUnavailableException.class,
+                () -> authService.requestMobileOtp("+919876543210"));
+        verify(smsService, never()).sendOtp(anyString(), anyString());
+    }
+
+    @Test
+    void requestMobileOtp_dailyQuotaRefundsOnProviderFailureAndBlocksWhenReached() {
+        ReflectionTestUtils.setField(authService, "dailySmsLimit", 1);
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate(anyString()))
+                .thenReturn(Collections.emptyList());
+        when(mobileOtpTokenRepository.findTopByPhoneNumberOrderByCreatedAtDescIdDesc(anyString()))
+                .thenReturn(Optional.empty());
+        when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(anyString(), any())).thenReturn(0L);
+        when(smsService.sendOtp(eq("+919876543211"), anyString())).thenReturn(false);
+        when(smsService.sendOtp(eq("+919876543212"), anyString())).thenReturn(true);
+
+        // Provider failure must refund the daily quota slot
+        assertThrows(ServiceUnavailableException.class,
+                () -> authService.requestMobileOtp("+919876543211"));
+
+        // Next valid request still succeeds because the failed attempt did not consume quota
+        assertEquals("OTP has been sent to your mobile number.",
+                authService.requestMobileOtp("+919876543212"));
+
+        // Second successful request hits daily limit = 1
+        assertThrows(RateLimitExceededException.class,
+                () -> authService.requestMobileOtp("+919876543213"));
+    }
+
+    @Test
+    void requestMobileOtp_whenDailyLimitZeroOrNegative_failsClosedWithoutSavingTokenOrSendingSms() {
+        ReflectionTestUtils.setField(authService, "dailySmsLimit", 0);
+        ServiceUnavailableException zeroEx = assertThrows(ServiceUnavailableException.class,
+                () -> authService.requestMobileOtp("+919876543214"));
+        assertEquals("Mobile OTP service is currently unavailable.", zeroEx.getMessage());
+
+        ReflectionTestUtils.setField(authService, "dailySmsLimit", -3);
+        ServiceUnavailableException negEx = assertThrows(ServiceUnavailableException.class,
+                () -> authService.requestMobileOtp("+919876543215"));
+        assertEquals("Mobile OTP service is currently unavailable.", negEx.getMessage());
+
+        verify(mobileOtpTokenRepository, never()).save(any(MobileOtpToken.class));
+        verify(smsService, never()).sendOtp(anyString(), anyString());
+    }
+
+    @Test
+    void requestMobileOtp_enforcesExactPositiveDailyBoundaryAndConcurrentLimit() throws Exception {
+        ReflectionTestUtils.setField(authService, "dailySmsLimit", 2);
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate(anyString()))
+                .thenReturn(Collections.emptyList());
+        when(mobileOtpTokenRepository.findTopByPhoneNumberOrderByCreatedAtDescIdDesc(anyString()))
+                .thenReturn(Optional.empty());
+        when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(anyString(), any())).thenReturn(0L);
+        when(smsService.sendOtp(anyString(), anyString())).thenReturn(true);
+
+        ExecutorService pool = Executors.newFixedThreadPool(5);
+        CountDownLatch ready = new CountDownLatch(5);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> futures = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            final String phone = "+91987654322" + i;
+            Callable<Boolean> task = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                try {
+                    authService.requestMobileOtp(phone);
+                    return true;
+                } catch (RateLimitExceededException ex) {
+                    return false;
+                }
+            };
+            futures.add(pool.submit(task));
+        }
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+
+        int successes = 0;
+        int rejections = 0;
+        for (Future<Boolean> f : futures) {
+            if (f.get(10, TimeUnit.SECONDS)) {
+                successes++;
+            } else {
+                rejections++;
+            }
+        }
+        pool.shutdownNow();
+
+        assertEquals(2, successes, "Strictly dailySmsLimit=2 concurrent reservations may succeed");
+        assertEquals(3, rejections, "Remaining concurrent requests past quota must be rejected");
+        verify(smsService, times(2)).sendOtp(anyString(), anyString());
+    }
+
+    @Test
+    void releaseDailySmsSlot_dayDFailureAfterUtcMidnight_neverDecrementsDayDPlus1OrGoesNegative() throws Exception {
+        MutableUtcClock controlledClock = new MutableUtcClock(Instant.parse("2026-12-06T23:59:59Z"));
+        AuthService timedAuthService = new AuthService(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtUtil,
+                loginAttemptService,
+                passwordResetTokenRepository,
+                emailService,
+                mobileOtpTokenRepository,
+                smsService,
+                eventPublisher,
+                emailVerificationTokenRepository,
+                null,
+                controlledClock
+        );
+        ReflectionTestUtils.setField(timedAuthService, "otpHashSecret", TEST_OTP_HASH_SECRET);
+        ReflectionTestUtils.setField(timedAuthService, "allowedCountryCodes", "+91");
+        ReflectionTestUtils.setField(timedAuthService, "dailySmsLimit", 1);
+
+        when(mobileOtpTokenRepository.findActiveByPhoneNumberForUpdate(anyString()))
+                .thenReturn(Collections.emptyList());
+        when(mobileOtpTokenRepository.findTopByPhoneNumberOrderByCreatedAtDescIdDesc(anyString()))
+                .thenReturn(Optional.empty());
+        when(mobileOtpTokenRepository.countByPhoneNumberAndCreatedAtAfter(anyString(), any())).thenReturn(0L);
+
+        CountDownLatch dayDSmsInFlight = new CountDownLatch(1);
+        CountDownLatch allowDayDFail = new CountDownLatch(1);
+        when(smsService.sendOtp(eq("+919876543231"), anyString())).thenAnswer(inv -> {
+            dayDSmsInFlight.countDown();
+            assertTrue(allowDayDFail.await(5, TimeUnit.SECONDS));
+            return false;
+        });
+        when(smsService.sendOtp(eq("+919876543232"), anyString())).thenReturn(true);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<?> dayDFuture = executor.submit(() ->
+                assertThrows(ServiceUnavailableException.class,
+                        () -> timedAuthService.requestMobileOtp("+919876543231")));
+
+        // 1. Wait until day-D reservation (23:59:59 UTC) is active and SMS dispatch is in flight
+        assertTrue(dayDSmsInFlight.await(5, TimeUnit.SECONDS));
+        assertEquals(1, timedAuthService.getDailySmsSentCountForDate(LocalDate.of(2026, 12, 6)));
+
+        // 2. Advance clock past midnight to day D+1 and reserve/complete a new SMS on day D+1
+        controlledClock.setInstant(Instant.parse("2026-12-07T00:00:01Z"));
+        assertEquals("OTP has been sent to your mobile number.",
+                timedAuthService.requestMobileOtp("+919876543232"));
+        assertEquals(1, timedAuthService.getDailySmsSentCountForDate(LocalDate.of(2026, 12, 7)));
+
+        // 3. Complete day-D failure and verify its refund does NOT decrement day D+1's counter
+        allowDayDFail.countDown();
+        dayDFuture.get(5, TimeUnit.SECONDS);
+        executor.shutdownNow();
+
+        assertEquals(1, timedAuthService.getDailySmsSentCountForDate(LocalDate.of(2026, 12, 7)));
+        assertThrows(RateLimitExceededException.class,
+                () -> timedAuthService.requestMobileOtp("+919876543233"));
+
+        // Verify extra/stale refunds never drive counter negative
+        timedAuthService.releaseDailySmsSlot(new AuthService.DailySmsReservation(LocalDate.of(2026, 12, 6)));
+        assertEquals(1, timedAuthService.getDailySmsSentCountForDate(LocalDate.of(2026, 12, 7)));
+        timedAuthService.releaseDailySmsSlot(new AuthService.DailySmsReservation(LocalDate.of(2026, 12, 7)));
+        assertEquals(0, timedAuthService.getDailySmsSentCountForDate(LocalDate.of(2026, 12, 7)));
+        timedAuthService.releaseDailySmsSlot(new AuthService.DailySmsReservation(LocalDate.of(2026, 12, 7)));
+        assertEquals(0, timedAuthService.getDailySmsSentCountForDate(LocalDate.of(2026, 12, 7)));
+    }
+
+    private static final class MutableUtcClock extends Clock {
+        private final AtomicReference<Instant> instantRef;
+
+        private MutableUtcClock(Instant initialInstant) {
+            this.instantRef = new AtomicReference<>(initialInstant);
+        }
+
+        private void setInstant(Instant instant) {
+            this.instantRef.set(instant);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return instantRef.get();
+        }
     }
 
     @Test
@@ -334,7 +595,7 @@ class AuthServiceTest {
         MobileOtpToken token = MobileOtpToken.builder()
                 .id(10L)
                 .phoneNumber("+919876543210")
-                .otpHash(sha256(rawOtp))
+                .otpHash(hmacOtp("+919876543210", rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
                 .attempts(0)
                 .used(false)
@@ -369,7 +630,7 @@ class AuthServiceTest {
         MobileOtpToken token = MobileOtpToken.builder()
                 .id(11L)
                 .phoneNumber("+919876543210")
-                .otpHash(sha256(rawOtp))
+                .otpHash(hmacOtp("+919876543210", rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
                 .attempts(0)
                 .used(false)
@@ -403,7 +664,7 @@ class AuthServiceTest {
         MobileOtpToken token = MobileOtpToken.builder()
                 .id(12L)
                 .phoneNumber("+919876543210")
-                .otpHash(sha256(rawOtp))
+                .otpHash(hmacOtp("+919876543210", rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
                 .attempts(0)
                 .used(false)
@@ -436,7 +697,7 @@ class AuthServiceTest {
         MobileOtpToken token = MobileOtpToken.builder()
                 .id(13L)
                 .phoneNumber("+919876543210")
-                .otpHash(sha256(rawOtp))
+                .otpHash(hmacOtp("+919876543210", rawOtp))
                 .expiry(LocalDateTime.now().plusMinutes(5))
                 .attempts(0)
                 .used(false)
@@ -464,7 +725,7 @@ class AuthServiceTest {
         MobileOtpToken token = MobileOtpToken.builder()
                 .id(14L)
                 .phoneNumber("+919876543210")
-                .otpHash(sha256("123456"))
+                .otpHash(hmacOtp("+919876543210", "123456"))
                 .expiry(LocalDateTime.now().plusMinutes(5))
                 .attempts(0)
                 .used(false)
@@ -485,7 +746,7 @@ class AuthServiceTest {
         MobileOtpToken token = MobileOtpToken.builder()
                 .id(15L)
                 .phoneNumber("+919876543210")
-                .otpHash(sha256("123456"))
+                .otpHash(hmacOtp("+919876543210", "123456"))
                 .expiry(LocalDateTime.now().minusMinutes(1)) // Expired 1 min ago
                 .attempts(0)
                 .used(false)
@@ -618,6 +879,16 @@ class AuthServiceTest {
         String response = authService.requestPasswordReset("disabled@example.com");
 
         assertTrue(response.contains("If that email address is registered"));
+        verify(passwordResetTokenRepository, never()).save(any());
+        verify(emailService, never()).sendPasswordResetEmail(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void requestPasswordReset_whenSyntheticPhoneEmail_skipsDbAndSmtpAndReturnsGenericResponse() {
+        String response = authService.requestPasswordReset("phone_919876543210@phone.campusjob.local");
+
+        assertEquals("If that email address is registered, a password reset link has been sent.", response);
+        verify(userRepository, never()).findByEmail(anyString());
         verify(passwordResetTokenRepository, never()).save(any());
         verify(emailService, never()).sendPasswordResetEmail(anyString(), anyString(), anyInt());
     }

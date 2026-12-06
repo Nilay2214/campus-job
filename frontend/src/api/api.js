@@ -116,11 +116,18 @@ api.interceptors.response.use(
     const parsedRetryAfter = retryAfterRaw != null ? Number.parseInt(retryAfterRaw, 10) : NaN;
     const retryAfterSeconds = Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0 ? parsedRetryAfter : undefined;
 
+    const rawData = error?.response?.data;
+    const firstFieldError =
+      status === 400 && rawData && typeof rawData === 'object' && !Array.isArray(rawData)
+        ? Object.values(rawData).find((v) => typeof v === 'string' && v.trim())
+        : null;
+
     // Use a useful message when the server is unreachable or session was revoked.
     let message =
       sessionExpiredMessage ||
-      error?.response?.data?.error ||
-      error?.response?.data?.message ||
+      rawData?.error ||
+      rawData?.message ||
+      firstFieldError ||
       error?.message ||
       'Request failed';
 

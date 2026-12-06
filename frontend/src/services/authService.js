@@ -58,11 +58,40 @@ export const resendVerificationEmail = async (email) => {
   return res.data;
 };
 
+/**
+ * Request a 6-digit Mobile OTP for login/student registration.
+ *
+ * POST /api/auth/mobile/request-otp
+ *
+ * @param {string} phoneNumber
+ * @returns {Promise<Object>} { message }
+ */
+export const requestMobileOtp = async (phoneNumber) => {
+  const res = await api.post("/api/auth/mobile/request-otp", { phoneNumber });
+  return res.data;
+};
+
+/**
+ * Verify a 6-digit Mobile OTP and receive a JWT.
+ *
+ * POST /api/auth/mobile/verify-otp
+ *
+ * @param {string} phoneNumber
+ * @param {string} otp
+ * @returns {Promise<Object>} { token, role, message }
+ */
+export const verifyMobileOtp = async (phoneNumber, otp) => {
+  const res = await api.post("/api/auth/mobile/verify-otp", { phoneNumber, otp });
+  return res.data;
+};
+
 const authService = {
   requestPasswordReset,
   resetPassword,
   verifyEmail,
   resendVerificationEmail,
+  requestMobileOtp,
+  verifyMobileOtp,
 };
 
 export default authService;

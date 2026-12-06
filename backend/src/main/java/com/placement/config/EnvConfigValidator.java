@@ -158,10 +158,34 @@ public class EnvConfigValidator {
         String twilioToken = firstNonBlank(property("app.twilio.auth-token"), property("TWILIO_AUTH_TOKEN"));
         String twilioPhone = firstNonBlank(property("app.twilio.phone-number"), property("TWILIO_PHONE_NUMBER"));
         int twilioCount = (isBlank(twilioSid) ? 0 : 1) + (isBlank(twilioToken) ? 0 : 1) + (isBlank(twilioPhone) ? 0 : 1);
+        boolean smsProviderEnabled = "true".equalsIgnoreCase(twilioRequired) || twilioCount > 0;
         if ("true".equalsIgnoreCase(twilioRequired) && twilioCount < 3) {
             errors.add("Twilio credentials (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER) are required when app.twilio.required=true");
         } else if (twilioCount > 0 && twilioCount < 3) {
             errors.add("Incomplete Twilio configuration: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER must all be provided together");
+        }
+
+        String otpHashSecret = firstNonBlank(property("app.otp.hash-secret"), property("OTP_HASH_SECRET"));
+        if (smsProviderEnabled && isBlank(otpHashSecret)) {
+            errors.add("OTP_HASH_SECRET must be configured when an SMS provider is enabled");
+        } else if (!isBlank(otpHashSecret)) {
+            if (otpHashSecret.trim().getBytes(StandardCharsets.UTF_8).length < MIN_JWT_SECRET_BYTES) {
+                errors.add("OTP_HASH_SECRET must be at least " + MIN_JWT_SECRET_BYTES + " UTF-8 bytes");
+            } else if (isInsecureJwtSecret(otpHashSecret)) {
+                errors.add("OTP_HASH_SECRET is too weak or uses a development placeholder in production");
+            }
+        }
+
+        String dailySmsLimitRaw = firstNonBlank(property("app.otp.daily-sms-limit"), property("OTP_DAILY_SMS_LIMIT"));
+        if (!isBlank(dailySmsLimitRaw)) {
+            try {
+                int parsedDailyLimit = Integer.parseInt(dailySmsLimitRaw.trim());
+                if (parsedDailyLimit < 0) {
+                    errors.add("OTP_DAILY_SMS_LIMIT must be a non-negative integer");
+                }
+            } catch (NumberFormatException ex) {
+                errors.add("OTP_DAILY_SMS_LIMIT must be a valid integer");
+            }
         }
     }
 

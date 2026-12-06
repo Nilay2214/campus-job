@@ -1,5 +1,6 @@
 package com.placement.dto;
 
+import com.placement.validation.ValidPhoneNumber;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
@@ -14,10 +15,7 @@ import lombok.NoArgsConstructor;
 public class MobileOtpVerifyRequest {
 
     @NotBlank(message = "Phone number is required")
-    @Pattern(
-            regexp = "^\\+?[1-9]\\d{7,14}$",
-            message = "Invalid phone number format"
-    )
+    @ValidPhoneNumber(message = "Invalid phone number format")
     private String phoneNumber;
 
     @NotBlank(message = "OTP is required")

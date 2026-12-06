@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
 import api from '../api/api';
+import authService from '../services/authService';
 import { useAuth } from '../context/AuthContext';
 import { firebaseAuth, googleProvider, isFirebaseConfigured } from '../firebase';
 import AuthShell from '../components/auth/AuthShell';
@@ -20,7 +21,12 @@ import ResendVerificationForm from '../components/auth/ResendVerificationForm';
 import Alert from '../components/ui/Alert';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
-import { extractAuthErrorMessage, validateEmail } from '../utils/authValidation';
+import {
+  extractAuthErrorMessage,
+  normalizePhoneNumber,
+  validateEmail,
+  validateMobilePhone,
+} from '../utils/authValidation';
 
 const GoogleMark = () => (
   <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -210,16 +216,18 @@ const LoginPage = () => {
     if (isBusy) return;
     setFormAlert(null);
 
-    const cleanPhone = (phoneNumber || '').trim();
-    if (!cleanPhone || cleanPhone.length < 8) {
-      setFieldErrors({ phoneNumber: 'Please enter a valid mobile number (e.g. +91 9876543210).' });
+    const phoneError = validateMobilePhone(phoneNumber);
+    if (phoneError) {
+      setFieldErrors({ phoneNumber: phoneError });
       return;
     }
+    const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
     setOtpLoading(true);
     try {
-      const response = await api.post('/api/auth/mobile/request-otp', { phoneNumber: cleanPhone });
-      toast.success(response.data.message || 'OTP sent successfully!');
+      const data = await authService.requestMobileOtp(normalizedPhone);
+      toast.success(data.message || 'OTP sent successfully!');
+      setPhoneNumber(normalizedPhone);
       setOtpSent(true);
       setResendCooldown(60);
     } catch (error) {
@@ -241,20 +249,24 @@ const LoginPage = () => {
     if (isBusy) return;
     setFormAlert(null);
 
+    const phoneError = validateMobilePhone(phoneNumber);
+    if (phoneError) {
+      setFieldErrors({ phoneNumber: phoneError });
+      return;
+    }
+    const normalizedPhone = normalizePhoneNumber(phoneNumber);
+
     const cleanOtp = (otp || '').trim();
-    if (cleanOtp.length !== 6) {
+    if (!/^\d{6}$/.test(cleanOtp)) {
       setFieldErrors({ otp: 'Please enter the complete 6-digit OTP.' });
       return;
     }
 
     setVerifyLoading(true);
     try {
-      const response = await api.post('/api/auth/mobile/verify-otp', {
-        phoneNumber: phoneNumber.trim(),
-        otp: cleanOtp,
-      });
-      const { token, role } = response.data;
-      login(token, role, { email: phoneNumber.trim(), role });
+      const data = await authService.verifyMobileOtp(normalizedPhone, cleanOtp);
+      const { token, role } = data;
+      login(token, role, { phoneNumber: normalizedPhone, role });
       toast.success('Mobile verification successful!');
       handleRoleRedirect(role);
     } catch (error) {

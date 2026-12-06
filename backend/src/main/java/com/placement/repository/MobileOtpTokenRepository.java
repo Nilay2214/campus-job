@@ -18,6 +18,8 @@ public interface MobileOtpTokenRepository extends JpaRepository<MobileOtpToken, 
 
     Optional<MobileOtpToken> findTopByPhoneNumberAndUsedFalseOrderByCreatedAtDesc(String phoneNumber);
 
+    Optional<MobileOtpToken> findTopByPhoneNumberOrderByCreatedAtDescIdDesc(String phoneNumber);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM MobileOtpToken t WHERE t.phoneNumber = :phoneNumber AND t.used = false ORDER BY t.createdAt DESC, t.id DESC")
     List<MobileOtpToken> findActiveByPhoneNumberForUpdate(@Param("phoneNumber") String phoneNumber);

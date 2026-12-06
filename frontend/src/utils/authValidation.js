@@ -1,4 +1,53 @@
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_ALLOWED_CHARS = /^[+0-9\s\-()]+$/;
+const CANONICAL_E164 = /^\+[1-9]\d{7,14}$/;
+const INDIAN_MOBILE_10 = /^[6-9]\d{9}$/;
+const INDIAN_MOBILE_12 = /^91[6-9]\d{9}$/;
+const CANONICAL_INDIAN_MOBILE = /^\+91[6-9]\d{9}$/;
+
+export const PHONE_FORMAT_ERROR =
+  'Please enter a valid 10-digit Indian mobile number or international E.164 format (e.g. +91 9876543210).';
+
+export const normalizePhoneNumber = (value) => {
+  const trimmed = (value || '').trim();
+  if (!trimmed || !PHONE_ALLOWED_CHARS.test(trimmed)) {
+    return '';
+  }
+  const stripped = trimmed.replace(/[\s\-()]/g, '');
+  if (!stripped) {
+    return '';
+  }
+  const plusIndex = stripped.indexOf('+');
+  if (plusIndex > 0 || (plusIndex === 0 && stripped.indexOf('+', 1) >= 0)) {
+    return '';
+  }
+
+  let canonical = '';
+  if (stripped.startsWith('+')) {
+    canonical = stripped;
+  } else if (INDIAN_MOBILE_10.test(stripped)) {
+    canonical = `+91${stripped}`;
+  } else if (INDIAN_MOBILE_12.test(stripped)) {
+    canonical = `+${stripped}`;
+  } else {
+    return '';
+  }
+
+  if (!CANONICAL_E164.test(canonical)) {
+    return '';
+  }
+  if (canonical.startsWith('+91') && !CANONICAL_INDIAN_MOBILE.test(canonical)) {
+    return '';
+  }
+  return canonical;
+};
+
+export const validateMobilePhone = (value) => {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return 'Mobile number is required.';
+  if (!normalizePhoneNumber(trimmed)) return PHONE_FORMAT_ERROR;
+  return '';
+};
 
 export const utf8ByteLength = (str) => new TextEncoder().encode(str || '').length;
 
@@ -50,14 +99,23 @@ export const validatePasswordRules = (password = '') => {
   };
 };
 
+const extractFirstFieldValidationError = (data) => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return '';
+  const first = Object.values(data).find((val) => typeof val === 'string' && val.trim());
+  return first ? first.trim() : '';
+};
+
 export const extractAuthErrorMessage = (error, fallback = 'Something went wrong. Please try again.') => {
   const status = error?.status ?? error?.response?.status;
+  const fieldValidationMsg =
+    status === 400 ? extractFirstFieldValidationError(error?.details ?? error?.response?.data) : '';
   const rawMessage =
-    error?.message ||
     error?.details?.error ||
     error?.details?.message ||
     error?.response?.data?.error ||
     error?.response?.data?.message ||
+    fieldValidationMsg ||
+    error?.message ||
     fallback;
 
   if (status === 429) {

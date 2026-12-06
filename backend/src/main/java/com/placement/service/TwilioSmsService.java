@@ -4,11 +4,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -36,9 +40,14 @@ public class TwilioSmsService implements SmsService {
 
     @Override
     public boolean sendOtp(String phoneNumber, String message) {
+        return sendOtpDetailed(phoneNumber, message) == SmsDeliveryStatus.SENT;
+    }
+
+    @Override
+    public SmsDeliveryStatus sendOtpDetailed(String phoneNumber, String message) {
         if (!isConfigured()) {
             log.warn("Twilio credentials not configured. SMS delivery skipped.");
-            return false;
+            return SmsDeliveryStatus.FAILED;
         }
 
         try {
@@ -62,14 +71,27 @@ public class TwilioSmsService implements SmsService {
 
             if (response.statusCode() >= 200 && response.statusCode() < 300) {
                 log.info("SMS successfully dispatched via Twilio to {}", maskPhoneNumber(phoneNumber));
-                return true;
+                return SmsDeliveryStatus.SENT;
             } else {
                 log.error("Twilio SMS failed with HTTP status {} for recipient {}", response.statusCode(), maskPhoneNumber(phoneNumber));
-                return false;
+                return SmsDeliveryStatus.FAILED;
             }
+        } catch (ConnectException ex) {
+            log.error("Unable to connect to Twilio for {}: {}", maskPhoneNumber(phoneNumber), ex.getMessage());
+            return SmsDeliveryStatus.FAILED;
+        } catch (HttpTimeoutException | SocketTimeoutException ex) {
+            log.error("Twilio SMS delivery timed out (status ambiguous) for {}: {}", maskPhoneNumber(phoneNumber), ex.getMessage());
+            return SmsDeliveryStatus.AMBIGUOUS;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            log.error("Interrupted during Twilio SMS dispatch for {}", maskPhoneNumber(phoneNumber));
+            return SmsDeliveryStatus.AMBIGUOUS;
+        } catch (IOException ex) {
+            log.error("I/O error during Twilio SMS dispatch (status ambiguous) for {}: {}", maskPhoneNumber(phoneNumber), ex.getMessage());
+            return SmsDeliveryStatus.AMBIGUOUS;
         } catch (Exception ex) {
             log.error("Failed to dispatch SMS via Twilio to {}: {}", maskPhoneNumber(phoneNumber), ex.getMessage());
-            return false;
+            return SmsDeliveryStatus.FAILED;
         }
     }
 

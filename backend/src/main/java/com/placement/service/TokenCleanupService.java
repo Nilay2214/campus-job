@@ -3,6 +3,7 @@ package com.placement.service;
 import com.placement.repository.EmailVerificationTokenRepository;
 import com.placement.repository.MobileOtpTokenRepository;
 import com.placement.repository.PasswordResetTokenRepository;
+import com.placement.repository.SmsOutboxMessageRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 
 /**
- * Periodically removes expired and consumed password-reset, email-verification, and OTP tokens
+ * Periodically removes expired and consumed password-reset, email-verification, OTP, and outbox records
  * while retaining recent records long enough to preserve hourly rate-limit windows.
  */
 @Service
@@ -23,6 +24,7 @@ public class TokenCleanupService {
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final MobileOtpTokenRepository mobileOtpTokenRepository;
     private final EmailVerificationTokenRepository emailVerificationTokenRepository;
+    private final SmsOutboxMessageRepository smsOutboxMessageRepository;
 
     @Value("${app.tokens.cleanup-retention-hours:2}")
     private long retentionHours;
@@ -30,17 +32,26 @@ public class TokenCleanupService {
     public TokenCleanupService(
             PasswordResetTokenRepository passwordResetTokenRepository,
             MobileOtpTokenRepository mobileOtpTokenRepository) {
-        this(passwordResetTokenRepository, mobileOtpTokenRepository, null);
+        this(passwordResetTokenRepository, mobileOtpTokenRepository, null, null);
+    }
+
+    public TokenCleanupService(
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            EmailVerificationTokenRepository emailVerificationTokenRepository) {
+        this(passwordResetTokenRepository, mobileOtpTokenRepository, emailVerificationTokenRepository, null);
     }
 
     @Autowired
     public TokenCleanupService(
             PasswordResetTokenRepository passwordResetTokenRepository,
             MobileOtpTokenRepository mobileOtpTokenRepository,
-            EmailVerificationTokenRepository emailVerificationTokenRepository) {
+            EmailVerificationTokenRepository emailVerificationTokenRepository,
+            SmsOutboxMessageRepository smsOutboxMessageRepository) {
         this.passwordResetTokenRepository = passwordResetTokenRepository;
         this.mobileOtpTokenRepository = mobileOtpTokenRepository;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
+        this.smsOutboxMessageRepository = smsOutboxMessageRepository;
     }
 
     @Scheduled(fixedDelayString = "${app.tokens.cleanup-interval-ms:3600000}")
@@ -55,10 +66,13 @@ public class TokenCleanupService {
         int deletedVerification = emailVerificationTokenRepository != null
                 ? emailVerificationTokenRepository.deleteExpiredOrUsedBefore(cutoff)
                 : 0;
+        int deletedOutbox = smsOutboxMessageRepository != null
+                ? smsOutboxMessageRepository.deleteStaleOutboxMessages(cutoff)
+                : 0;
 
-        if (deletedReset > 0 || deletedOtp > 0 || deletedVerification > 0) {
-            log.info("Token cleanup removed {} stale password-reset token(s), {} stale OTP token(s), and {} stale email-verification token(s).",
-                    deletedReset, deletedOtp, deletedVerification);
+        if (deletedReset > 0 || deletedOtp > 0 || deletedVerification > 0 || deletedOutbox > 0) {
+            log.info("Token cleanup removed {} stale password-reset token(s), {} stale OTP token(s), {} stale email-verification token(s), and {} stale SMS outbox record(s).",
+                    deletedReset, deletedOtp, deletedVerification, deletedOutbox);
         }
     }
 }

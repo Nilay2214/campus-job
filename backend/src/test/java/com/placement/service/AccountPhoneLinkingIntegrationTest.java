@@ -8,6 +8,7 @@ import com.placement.dto.MobileOtpVerifyRequest;
 import com.placement.entity.MobileOtpToken;
 import com.placement.entity.User;
 import com.placement.repository.MobileOtpTokenRepository;
+import com.placement.repository.SmsDailyUsageRepository;
 import com.placement.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,9 @@ class AccountPhoneLinkingIntegrationTest {
     private MobileOtpTokenRepository mobileOtpTokenRepository;
 
     @Autowired
+    private SmsDailyUsageRepository smsDailyUsageRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -78,6 +82,7 @@ class AccountPhoneLinkingIntegrationTest {
     void resetState() {
         authRateLimitService.resetAll();
         loginAttemptService.resetAll();
+        smsDailyUsageRepository.deleteAll();
         AuthService target = AopTestUtils.getTargetObject(authService);
         ReflectionTestUtils.setField(target, "dailySmsLimit", 100);
         ReflectionTestUtils.setField(target, "dailySmsSentCount", 0);

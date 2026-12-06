@@ -176,6 +176,15 @@ public class EnvConfigValidator {
             }
         }
 
+        String outboxEncSecret = firstNonBlank(property("app.otp.outbox-encryption-secret"), property("OTP_OUTBOX_ENCRYPTION_SECRET"));
+        if (!isBlank(outboxEncSecret)) {
+            if (outboxEncSecret.trim().getBytes(StandardCharsets.UTF_8).length < MIN_JWT_SECRET_BYTES) {
+                errors.add("OTP_OUTBOX_ENCRYPTION_SECRET must be at least " + MIN_JWT_SECRET_BYTES + " UTF-8 bytes");
+            } else if (isInsecureJwtSecret(outboxEncSecret)) {
+                errors.add("OTP_OUTBOX_ENCRYPTION_SECRET is too weak or uses a development placeholder in production");
+            }
+        }
+
         String dailySmsLimitRaw = firstNonBlank(property("app.otp.daily-sms-limit"), property("OTP_DAILY_SMS_LIMIT"));
         if (!isBlank(dailySmsLimitRaw)) {
             try {

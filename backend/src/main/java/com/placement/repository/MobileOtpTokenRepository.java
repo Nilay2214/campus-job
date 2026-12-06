@@ -31,6 +31,10 @@ public interface MobileOtpTokenRepository extends JpaRepository<MobileOtpToken, 
     int invalidateActiveTokensForPhone(@Param("phoneNumber") String phoneNumber);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE MobileOtpToken t SET t.used = true WHERE t.phoneNumber = :phoneNumber AND t.used = false AND t.id <> :excludeId")
+    int invalidateOtherActiveTokensForPhone(@Param("phoneNumber") String phoneNumber, @Param("excludeId") Long excludeId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE MobileOtpToken t SET t.used = true WHERE t.id = :id AND t.used = false AND t.attempts < :maxAttempts AND t.expiry > :now")
     int consumeValidOtp(@Param("id") Long id, @Param("maxAttempts") int maxAttempts, @Param("now") LocalDateTime now);
 

@@ -75,6 +75,7 @@ public class AuthService {
     private final ApplicationEventPublisher eventPublisher;
     private final EmailVerificationTokenRepository emailVerificationTokenRepository;
     private final TransactionTemplate otpRequiresNewTx;
+    private final OtpDispatchCoordinator otpDispatchCoordinator;
     private final Clock clock;
 
     private static final int PHONE_LOCK_STRIPES = 1024;
@@ -177,7 +178,6 @@ public class AuthService {
         );
     }
 
-    @Autowired
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
@@ -205,6 +205,41 @@ public class AuthService {
                 eventPublisher,
                 emailVerificationTokenRepository,
                 transactionManager,
+                null,
+                Clock.systemUTC()
+        );
+    }
+
+    @Autowired
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtUtil jwtUtil,
+            LoginAttemptService loginAttemptService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            EmailService emailService,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            SmsService smsService,
+            ApplicationEventPublisher eventPublisher,
+            EmailVerificationTokenRepository emailVerificationTokenRepository,
+            PlatformTransactionManager transactionManager,
+            OtpDispatchCoordinator otpDispatchCoordinator
+    ) {
+        this(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtUtil,
+                loginAttemptService,
+                passwordResetTokenRepository,
+                emailService,
+                mobileOtpTokenRepository,
+                smsService,
+                eventPublisher,
+                emailVerificationTokenRepository,
+                transactionManager,
+                otpDispatchCoordinator,
                 Clock.systemUTC()
         );
     }
@@ -224,6 +259,40 @@ public class AuthService {
             PlatformTransactionManager transactionManager,
             Clock clock
     ) {
+        this(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtUtil,
+                loginAttemptService,
+                passwordResetTokenRepository,
+                emailService,
+                mobileOtpTokenRepository,
+                smsService,
+                eventPublisher,
+                emailVerificationTokenRepository,
+                transactionManager,
+                null,
+                clock
+        );
+    }
+
+    AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            AuthenticationManager authenticationManager,
+            JwtUtil jwtUtil,
+            LoginAttemptService loginAttemptService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            EmailService emailService,
+            MobileOtpTokenRepository mobileOtpTokenRepository,
+            SmsService smsService,
+            ApplicationEventPublisher eventPublisher,
+            EmailVerificationTokenRepository emailVerificationTokenRepository,
+            PlatformTransactionManager transactionManager,
+            OtpDispatchCoordinator otpDispatchCoordinator,
+            Clock clock
+    ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
@@ -235,6 +304,7 @@ public class AuthService {
         this.smsService = smsService;
         this.eventPublisher = eventPublisher;
         this.emailVerificationTokenRepository = emailVerificationTokenRepository;
+        this.otpDispatchCoordinator = otpDispatchCoordinator;
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.dailySmsQuotaDate = LocalDate.now(this.clock.withZone(ZoneOffset.UTC));
         if (transactionManager != null) {
@@ -731,6 +801,23 @@ public class AuthService {
         validateAllowedCountryCode(normalized);
         requireOtpHashSecret();
         requireSmsDispatchEnabled();
+
+        if (otpDispatchCoordinator != null) {
+            OtpDispatchCoordinator.OtpPolicy policy = new OtpDispatchCoordinator.OtpPolicy(
+                    otpTtlMinutes,
+                    otpCooldownSeconds,
+                    otpMaxRequestsPerHour,
+                    otpMaxResends,
+                    dailySmsLimit
+            );
+            return otpDispatchCoordinator.issueAndDispatchOtp(
+                    normalized,
+                    purpose,
+                    targetUserId,
+                    policy,
+                    this::hmacSha256Otp
+            );
+        }
 
         ReentrantLock phoneLock = lockForPhone(normalized);
         phoneLock.lock();

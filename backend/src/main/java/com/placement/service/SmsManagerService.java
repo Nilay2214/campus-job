@@ -33,14 +33,21 @@ public class SmsManagerService implements SmsService {
 
     @Override
     public boolean sendOtp(String phoneNumber, String message) {
+        return sendOtpDetailed(phoneNumber, message) == SmsDeliveryStatus.SENT;
+    }
+
+    @Override
+    public SmsDeliveryStatus sendOtpDetailed(String phoneNumber, String message) {
         if (twilioSmsService.isConfigured()) {
-            return twilioSmsService.sendOtp(phoneNumber, message);
+            return twilioSmsService.sendOtpDetailed(phoneNumber, message);
         }
         if (isProdProfile()) {
             log.error("SMS OTP delivery unavailable in production: Twilio provider is not configured.");
-            return false;
+            return SmsDeliveryStatus.FAILED;
         }
-        return mockSmsService.sendOtp(phoneNumber, message);
+        return mockSmsService.sendOtp(phoneNumber, message)
+                ? SmsDeliveryStatus.SENT
+                : SmsDeliveryStatus.FAILED;
     }
 
     @Override

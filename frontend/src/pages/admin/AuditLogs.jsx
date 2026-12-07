@@ -268,7 +268,6 @@ const AuditLogs = () => {
                     <Badge variant={getAuditActionVariant(log?.action)}>
                       {log?.action || 'EVENT'}
                     </Badge>
-                    {log?.demoData ? <Badge variant="neutral">Demo</Badge> : null}
                     <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
                       <User className="h-3.5 w-3.5" aria-hidden="true" />
                       <span className="break-all font-medium text-[#0F172A]">

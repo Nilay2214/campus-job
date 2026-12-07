@@ -2,7 +2,7 @@ import api from '../api/api';
 
 /**
  * Admin Service
- * Central place for all admin dashboard API calls.
+ * Central place for all unified admin dashboard, analytics, report, and entity API calls.
  */
 
 export const getDashboardStats = async () => {
@@ -10,54 +10,88 @@ export const getDashboardStats = async () => {
   return res.data;
 };
 
-export const getAdminUsers = async () => {
-  const res = await api.get('/api/admin/users');
+export const getAdminUsers = async (params = {}) => {
+  const res = await api.get('/api/admin/users', { params });
   return res.data;
 };
 
-export const getAdminCompanies = async () => {
-  const res = await api.get('/api/admin/companies');
+export const getAdminUserDetail = async (id) => {
+  const res = await api.get(`/api/admin/users/${id}`);
   return res.data;
 };
 
-/**
- * Enable or disable a user account (ADMIN only).
- * PATCH /api/admin/users/{id}/status
- *
- * @param {number} id - user id
- * @param {boolean} enabled - new enabled state
- * @returns {Promise<Object>} updated AdminUserDTO
- */
+export const exportUsersCsv = async (params = {}) => {
+  const res = await api.get('/api/admin/users/export', { params, responseType: 'blob' });
+  return res.data;
+};
+
 export const updateUserStatus = async (id, enabled) => {
   const res = await api.patch(`/api/admin/users/${id}/status`, { enabled });
   return res.data;
 };
 
-export const getAdminAnalytics = async ({ includeDemo = false } = {}) => {
-  const res = await api.get('/api/admin/analytics', {
-    params: includeDemo ? { includeDemo: true } : undefined,
-  });
+export const getAdminCompanies = async (params = {}) => {
+  const res = await api.get('/api/admin/companies', { params });
   return res.data;
 };
 
-export const getAdminReports = async ({ includeDemo = false } = {}) => {
-  const res = await api.get('/api/admin/reports', {
-    params: includeDemo ? { includeDemo: true } : undefined,
-  });
+export const getAdminCompanyDetail = async (id) => {
+  const res = await api.get(`/api/admin/companies/${id}`);
   return res.data;
 };
 
-export const getDemoSeedDryRun = async (batchId) => {
-  const res = await api.get('/api/admin/demo-seed/dry-run', {
-    params: batchId ? { batchId } : undefined,
-  });
+export const exportCompaniesCsv = async (params = {}) => {
+  const res = await api.get('/api/admin/companies/export', { params, responseType: 'blob' });
   return res.data;
 };
 
-export const executeDemoSeed = async (batchId) => {
-  const res = await api.post('/api/admin/demo-seed/execute', null, {
-    params: batchId ? { batchId } : undefined,
-  });
+export const getAdminJobs = async (params = {}) => {
+  const res = await api.get('/api/admin/jobs', { params });
+  return res.data;
+};
+
+export const getAdminJobDetail = async (id) => {
+  const res = await api.get(`/api/admin/jobs/${id}`);
+  return res.data;
+};
+
+export const exportJobsCsv = async (params = {}) => {
+  const res = await api.get('/api/admin/jobs/export', { params, responseType: 'blob' });
+  return res.data;
+};
+
+export const getAdminApplications = async (params = {}) => {
+  const res = await api.get('/api/admin/applications', { params });
+  return res.data;
+};
+
+export const getAdminApplicationDetail = async (id) => {
+  const res = await api.get(`/api/admin/applications/${id}`);
+  return res.data;
+};
+
+export const updatePracticeApplicationStatus = async (applicationId, status) => {
+  const res = await api.patch(`/api/admin/practice-applications/${applicationId}/status`, { status });
+  return res.data;
+};
+
+export const exportApplicationsCsv = async (params = {}) => {
+  const res = await api.get('/api/admin/applications/export', { params, responseType: 'blob' });
+  return res.data;
+};
+
+export const getAdminAnalytics = async () => {
+  const res = await api.get('/api/admin/analytics');
+  return res.data;
+};
+
+export const getAdminReports = async () => {
+  const res = await api.get('/api/admin/reports');
+  return res.data;
+};
+
+export const exportReportsCsv = async () => {
+  const res = await api.get('/api/admin/reports/export', { responseType: 'blob' });
   return res.data;
 };
 
@@ -69,13 +103,23 @@ export const getAdminAuditLogs = async () => {
 const adminService = {
   getDashboardStats,
   getAdminUsers,
+  getAdminUserDetail,
+  exportUsersCsv,
+  updateUserStatus,
   getAdminCompanies,
+  getAdminCompanyDetail,
+  exportCompaniesCsv,
+  getAdminJobs,
+  getAdminJobDetail,
+  exportJobsCsv,
+  getAdminApplications,
+  getAdminApplicationDetail,
+  updatePracticeApplicationStatus,
+  exportApplicationsCsv,
   getAdminAnalytics,
   getAdminReports,
+  exportReportsCsv,
   getAdminAuditLogs,
-  getDemoSeedDryRun,
-  executeDemoSeed,
-  updateUserStatus,
 };
 
 export default adminService;

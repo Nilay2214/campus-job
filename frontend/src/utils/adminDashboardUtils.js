@@ -1,17 +1,35 @@
 import {
   extractSectionError,
   formatDisplayDate,
+  formatSalaryRange,
   formatShortDate,
   getGreetingByHour,
 } from './studentDashboardUtils';
-import { getJobStatusMeta } from './recruiterDashboardUtils';
+import { getApplicationStatusMeta, getJobStatusMeta } from './recruiterDashboardUtils';
 
 export {
   extractSectionError,
   formatDisplayDate,
+  formatSalaryRange,
   formatShortDate,
+  getApplicationStatusMeta,
   getGreetingByHour,
   getJobStatusMeta,
+};
+
+export const triggerBlobDownload = (blobData, filename) => {
+  const blob =
+    blobData instanceof Blob
+      ? blobData
+      : new Blob([blobData], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 };
 
 export const formatDateTime = (value) => {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Building2, ExternalLink, Globe, MapPin, Search } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from 'react-toastify';
+import { Building2, Download, ExternalLink, Globe, MapPin, Search } from 'lucide-react';
 import adminService from '../../services/adminService';
 import Pagination from '../../components/jobs/Pagination';
 import Alert from '../../components/ui/Alert';
@@ -15,27 +16,18 @@ import {
   extractSectionError,
   formatShortDate,
   getSafeExternalUrl,
+  triggerBlobDownload,
 } from '../../utils/adminDashboardUtils';
 
-const VALID_ORIGINS = ['GENUINE', 'DEMO'];
-const ORIGIN_OPTIONS = [
-  { value: '', label: 'All Origins' },
-  { value: 'GENUINE', label: 'Genuine Companies' },
-  { value: 'DEMO', label: 'Demo Companies' },
-];
-
 const ManageCompanies = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSearch = searchParams.get('search') ?? '';
-
-  const originFilter = useMemo(() => {
-    const raw = String(searchParams.get('origin') ?? '').trim().toUpperCase();
-    return VALID_ORIGINS.includes(raw) ? raw : '';
-  }, [searchParams]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [companies, setCompanies] = useState([]);
+  const [exporting, setExporting] = useState(false);
   const [search, setSearch] = useState(urlSearch);
   const [sortBy, setSortBy] = useState('createdDesc');
   const [page, setPage] = useState(0);
@@ -78,29 +70,9 @@ const ManageCompanies = () => {
     load();
   }, [load]);
 
-  const updateOriginFilter = useCallback(
-    (nextOrigin) => {
-      const normalized = String(nextOrigin ?? '').trim().toUpperCase();
-      const next = new URLSearchParams(searchParams);
-      if (VALID_ORIGINS.includes(normalized)) {
-        next.set('origin', normalized);
-      } else {
-        next.delete('origin');
-      }
-      setSearchParams(next, { replace: true });
-      setPage(0);
-    },
-    [searchParams, setSearchParams]
-  );
-
   const filteredAndSorted = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = companies.filter((c) => {
-      const matchesOrigin =
-        !originFilter ||
-        (originFilter === 'DEMO' && Boolean(c.demoData)) ||
-        (originFilter === 'GENUINE' && !c.demoData);
-      if (!matchesOrigin) return false;
       if (!q) return true;
       return (
         String(c.name ?? '').toLowerCase().includes(q) ||
@@ -119,7 +91,7 @@ const ManageCompanies = () => {
       return tb - ta;
     });
     return sorted;
-  }, [companies, search, sortBy, originFilter]);
+  }, [companies, search, sortBy]);
 
   const totalElements = filteredAndSorted.length;
   const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
@@ -128,6 +100,22 @@ const ManageCompanies = () => {
     () => filteredAndSorted.slice(safePage * pageSize, (safePage + 1) * pageSize),
     [filteredAndSorted, safePage, pageSize]
   );
+
+  const handleExportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const params = search.trim() ? { search: search.trim() } : {};
+      const blob = await adminService.exportCompaniesCsv(params);
+      triggerBlobDownload(blob, `campusjobs-companies-${new Date().toISOString().slice(0, 10)}.csv`);
+    } catch (e) {
+      if (e?.status !== 401) {
+        toast.error(extractSectionError(e, 'Failed to export companies CSV'));
+      }
+    } finally {
+      if (mountedRef.current) setExporting(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -176,9 +164,20 @@ const ManageCompanies = () => {
             Manage Companies
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Review all registered recruiting organizations, websites, owners, and job counts.
+            Review all registered recruiting organizations and click any row to view its profile and jobs.
           </p>
         </div>
+
+        <Button
+          variant="primary"
+          size="sm"
+          loading={exporting}
+          disabled={exporting || totalElements === 0}
+          onClick={handleExportCsv}
+        >
+          <Download className="h-4 w-4" aria-hidden="true" />
+          <span>Export CSV</span>
+        </Button>
       </header>
 
       {/* Search & Sort */}
@@ -214,28 +213,6 @@ const ManageCompanies = () => {
               <option value="nameAsc">Company Name (A–Z)</option>
             </Select>
           </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-4">
-          <span className="text-xs font-medium text-[#64748B]">Origin:</span>
-          {ORIGIN_OPTIONS.map((o) => {
-            const active = originFilter === o.value;
-            return (
-              <button
-                key={o.value || 'ALL_COMPANY_ORIGINS'}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updateOriginFilter(o.value)}
-                className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                    : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
-                }`}
-              >
-                {o.label}
-              </button>
-            );
-          })}
         </div>
       </Card>
 
@@ -275,13 +252,25 @@ const ManageCompanies = () => {
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {paginatedCompanies.map((c) => {
                     const safeWebsite = getSafeExternalUrl(c.website);
+                    const detailUrl = `/admin/companies/${c.id}`;
                     return (
-                      <tr key={c.id} className="hover:bg-[#F8FAFC]">
+                      <tr
+                        key={c.id}
+                        onClick={() => navigate(detailUrl)}
+                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                      >
                         <td className="px-5 py-4">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-[#0F172A]">{c.name}</span>
-                            {c.demoData ? <Badge variant="neutral">Demo</Badge> : null}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(detailUrl);
+                            }}
+                            aria-label={`View profile for ${c.name}`}
+                            className="rounded text-left font-semibold text-[#0F172A] hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                          >
+                            {c.name}
+                          </button>
                           {c.companySize ? (
                             <p className="mt-0.5 text-xs text-[#64748B]">{c.companySize}</p>
                           ) : null}
@@ -294,6 +283,7 @@ const ManageCompanies = () => {
                               href={safeWebsite}
                               target="_blank"
                               rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
                               className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:text-[#1D4ED8]"
                             >
                               <span>Visit</span>
@@ -325,14 +315,16 @@ const ManageCompanies = () => {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:hidden">
             {paginatedCompanies.map((c) => {
               const safeWebsite = getSafeExternalUrl(c.website);
+              const detailUrl = `/admin/companies/${c.id}`;
               return (
-                <Card key={c.id} className="p-4">
+                <Card
+                  key={c.id}
+                  onClick={() => navigate(detailUrl)}
+                  className="cursor-pointer p-4 transition-colors hover:border-slate-300"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h2 className="truncate text-base font-semibold text-[#0F172A]">{c.name}</h2>
-                        {c.demoData ? <Badge variant="neutral">Demo</Badge> : null}
-                      </div>
+                      <h2 className="truncate text-base font-semibold text-[#0F172A]">{c.name}</h2>
                       <p className="mt-0.5 truncate text-xs text-[#64748B]">
                         {c.industry || 'Industry not specified'}
                       </p>
@@ -355,6 +347,7 @@ const ManageCompanies = () => {
                           href={safeWebsite}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
                           className="inline-flex items-center gap-1 font-medium text-[#2563EB]"
                         >
                           <span>Visit website</span>

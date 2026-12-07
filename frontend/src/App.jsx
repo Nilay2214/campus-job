@@ -40,7 +40,13 @@ const CompanyProfile = lazy(() => import('./pages/recruiter/CompanyProfile'));
 // Admin
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const ManageUsers = lazy(() => import('./pages/admin/ManageUsers'));
+const AdminUserDetails = lazy(() => import('./pages/admin/AdminUserDetails'));
 const ManageCompanies = lazy(() => import('./pages/admin/ManageCompanies'));
+const AdminCompanyDetails = lazy(() => import('./pages/admin/AdminCompanyDetails'));
+const AdminJobs = lazy(() => import('./pages/admin/AdminJobs'));
+const AdminJobDetails = lazy(() => import('./pages/admin/AdminJobDetails'));
+const AdminApplications = lazy(() => import('./pages/admin/AdminApplications'));
+const AdminApplicationDetails = lazy(() => import('./pages/admin/AdminApplicationDetails'));
 const PlacementAnalytics = lazy(() => import('./pages/admin/PlacementAnalytics'));
 const Reports = lazy(() => import('./pages/admin/Reports'));
 const AuditLogs = lazy(() => import('./pages/admin/AuditLogs'));
@@ -240,8 +246,32 @@ const App = () => {
           element={<RequireRole role="ADMIN"><ManageUsers /></RequireRole>}
         />
         <Route
+          path="/admin/users/:userId"
+          element={<RequireRole role="ADMIN"><AdminUserDetails /></RequireRole>}
+        />
+        <Route
           path="/admin/companies"
           element={<RequireRole role="ADMIN"><ManageCompanies /></RequireRole>}
+        />
+        <Route
+          path="/admin/companies/:companyId"
+          element={<RequireRole role="ADMIN"><AdminCompanyDetails /></RequireRole>}
+        />
+        <Route
+          path="/admin/jobs"
+          element={<RequireRole role="ADMIN"><AdminJobs /></RequireRole>}
+        />
+        <Route
+          path="/admin/jobs/:jobId"
+          element={<RequireRole role="ADMIN"><AdminJobDetails /></RequireRole>}
+        />
+        <Route
+          path="/admin/applications"
+          element={<RequireRole role="ADMIN"><AdminApplications /></RequireRole>}
+        />
+        <Route
+          path="/admin/applications/:applicationId"
+          element={<RequireRole role="ADMIN"><AdminApplicationDetails /></RequireRole>}
         />
         <Route
           path="/admin/reports"

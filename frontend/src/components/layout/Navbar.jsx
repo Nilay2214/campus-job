@@ -21,8 +21,10 @@ const ROLE_LINKS = {
   ],
   ADMIN: [
     { to: '/admin/dashboard', label: 'Dashboard' },
-    { to: '/admin/users', label: 'Manage Users' },
-    { to: '/admin/companies', label: 'Manage Companies' },
+    { to: '/admin/users', label: 'Users' },
+    { to: '/admin/companies', label: 'Companies' },
+    { to: '/admin/jobs', label: 'Jobs' },
+    { to: '/admin/applications', label: 'Applications' },
     { to: '/admin/analytics', label: 'Analytics' },
     { to: '/admin/reports', label: 'Reports' },
     { to: '/admin/audit-logs', label: 'Audit Logs' },
@@ -51,6 +53,18 @@ const isAuthItemActive = (itemTo, routerIsActive, pathname) => {
       /^\/recruiter\/jobs\/[^/]+\/applications$/.test(pathname) ||
       pathname.startsWith('/recruiter/candidates/')
     );
+  }
+  if (itemTo === '/admin/users') {
+    return pathname.startsWith('/admin/users');
+  }
+  if (itemTo === '/admin/companies') {
+    return pathname.startsWith('/admin/companies');
+  }
+  if (itemTo === '/admin/jobs') {
+    return pathname.startsWith('/admin/jobs');
+  }
+  if (itemTo === '/admin/applications') {
+    return pathname.startsWith('/admin/applications');
   }
   return routerIsActive;
 };

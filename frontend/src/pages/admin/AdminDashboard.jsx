@@ -1,18 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Archive,
   ArrowRight,
   Award,
   BarChart3,
   Briefcase,
   Building2,
   Calendar,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  FileEdit,
   FileText,
   GraduationCap,
   ScrollText,
   Shield,
+  Sparkles,
   UserCheck,
   Users,
+  XCircle,
 } from 'lucide-react';
 import adminService from '../../services/adminService';
 import { useAuth } from '../../context/AuthContext';
@@ -35,14 +42,26 @@ const QUICK_ACTIONS = [
   {
     to: '/admin/users',
     label: 'Manage Users',
-    description: 'Search users and enable or disable accounts',
+    description: 'Search student, recruiter, and admin accounts',
     icon: Users,
   },
   {
     to: '/admin/companies',
     label: 'Manage Companies',
-    description: 'Inspect registered employers and job counts',
+    description: 'Inspect registered employers and hiring activity',
     icon: Building2,
+  },
+  {
+    to: '/admin/jobs',
+    label: 'Manage Jobs',
+    description: 'Browse active, closed, and draft campus job postings',
+    icon: Briefcase,
+  },
+  {
+    to: '/admin/applications',
+    label: 'Applications',
+    description: 'Review student submissions across hiring stages',
+    icon: ClipboardCheck,
   },
   {
     to: '/admin/analytics',
@@ -52,8 +71,8 @@ const QUICK_ACTIONS = [
   },
   {
     to: '/admin/reports',
-    label: 'Reports',
-    description: 'Review platform summaries and top performers',
+    label: 'Reports & Export',
+    description: 'Review platform summaries and download CSV reports',
     icon: FileText,
   },
   {
@@ -70,9 +89,6 @@ const AdminDashboard = () => {
   const [error, setError] = useState('');
   const [stats, setStats] = useState(null);
   const [recentLogs, setRecentLogs] = useState([]);
-  const [seedSummary, setSeedSummary] = useState(null);
-  const [seedError, setSeedError] = useState('');
-  const [seedBusy, setSeedBusy] = useState('');
 
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
@@ -106,7 +122,7 @@ const AdminDashboard = () => {
 
       setStats(statsRes.value ?? {});
       if (logsRes.status === 'fulfilled' && Array.isArray(logsRes.value)) {
-        setRecentLogs(logsRes.value.slice(0, 5));
+        setRecentLogs(logsRes.value.slice(0, 6));
       } else {
         setRecentLogs([]);
       }
@@ -121,37 +137,6 @@ const AdminDashboard = () => {
     load();
   }, [load]);
 
-  const handleDemoDryRun = useCallback(async () => {
-    setSeedBusy('dry-run');
-    setSeedError('');
-    try {
-      const summary = await adminService.getDemoSeedDryRun('indian-campus-demo-v1');
-      if (!mountedRef.current) return;
-      setSeedSummary(summary);
-    } catch (e) {
-      if (!mountedRef.current || e?.status === 401) return;
-      setSeedError(extractSectionError(e, 'Dry-run request failed'));
-    } finally {
-      if (mountedRef.current) setSeedBusy('');
-    }
-  }, []);
-
-  const handleDemoExecute = useCallback(async () => {
-    setSeedBusy('execute');
-    setSeedError('');
-    try {
-      const summary = await adminService.executeDemoSeed('indian-campus-demo-v1');
-      if (!mountedRef.current) return;
-      setSeedSummary(summary);
-      await load();
-    } catch (e) {
-      if (!mountedRef.current || e?.status === 401) return;
-      setSeedError(extractSectionError(e, 'Demo seed execution failed'));
-    } finally {
-      if (mountedRef.current) setSeedBusy('');
-    }
-  }, [load]);
-
   const greeting = useMemo(() => getGreetingByHour(), []);
   const formattedToday = useMemo(() => formatDisplayDate(), []);
   const adminLabel = useMemo(() => {
@@ -159,109 +144,114 @@ const AdminDashboard = () => {
     return user?.fullName?.trim() || emailPrefix || 'Administrator';
   }, [user]);
 
-  const statCards = [
-    {
-      title: 'Total Students',
-      value: stats?.totalStudents ?? 0,
-      hint: 'Genuine student accounts',
-      icon: <GraduationCap className="h-5 w-5" aria-hidden="true" />,
-      iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
-      to: '/admin/users?role=STUDENT&origin=GENUINE',
-    },
-    {
-      title: 'Total Recruiters',
-      value: stats?.totalRecruiters ?? 0,
-      hint: 'Genuine employer accounts',
-      icon: <UserCheck className="h-5 w-5" aria-hidden="true" />,
-      iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
-      to: '/admin/users?role=RECRUITER&origin=GENUINE',
-    },
-    {
-      title: 'Total Admins',
-      value: stats?.totalAdmins ?? 0,
-      hint: 'Administrative operators',
-      icon: <Shield className="h-5 w-5" aria-hidden="true" />,
-      iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
-      to: '/admin/users?role=ADMIN',
-    },
-    {
-      title: 'Total Companies',
-      value: stats?.totalCompanies ?? 0,
-      hint: 'Genuine recruiting orgs',
-      icon: <Building2 className="h-5 w-5" aria-hidden="true" />,
-      iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
-      to: '/admin/companies?origin=GENUINE',
-    },
-    {
-      title: 'Total Jobs',
-      value: stats?.totalJobs ?? 0,
-      hint: 'Genuine campus job postings',
-      icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
-      iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
-      to: '/admin/reports',
-    },
-    {
-      title: 'Applications',
-      value: stats?.totalApplications ?? 0,
-      hint: 'Genuine student applications',
-      icon: <FileText className="h-5 w-5" aria-hidden="true" />,
-      iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
-      to: '/admin/analytics',
-    },
-    {
-      title: 'Selected Placements',
-      value: stats?.selectedPlacements ?? 0,
-      hint: 'Genuine confirmed selections',
-      icon: <Award className="h-5 w-5" aria-hidden="true" />,
-      iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
-      to: '/admin/reports',
-    },
-  ];
-
-  const demoMetrics = [
-    {
-      label: 'Demo Students',
-      value: stats?.demoStudents ?? 0,
-      to: '/admin/users?role=STUDENT&origin=DEMO',
-    },
-    {
-      label: 'Demo Recruiters',
-      value: stats?.demoRecruiters ?? 0,
-      to: '/admin/users?role=RECRUITER&origin=DEMO',
-    },
-    {
-      label: 'Demo Companies',
-      value: stats?.demoCompanies ?? 0,
-      to: '/admin/companies?origin=DEMO',
-    },
-    {
-      label: 'Demo Jobs',
-      value: stats?.demoJobs ?? 0,
-      to: '/jobs',
-    },
-    {
-      label: 'Demo Applications',
-      value: stats?.demoApplications ?? 0,
-      to: '/admin/analytics',
-    },
-    {
-      label: 'Demo Selected',
-      value: stats?.demoSelectedPlacements ?? 0,
-      to: '/admin/reports',
-    },
-    {
-      label: 'Practice Apps',
-      value: stats?.practiceApplications ?? 0,
-      to: '/admin/audit-logs',
-    },
-  ];
+  const statCards = useMemo(
+    () => [
+      {
+        title: 'Total Students',
+        value: stats?.totalStudents ?? 0,
+        hint: 'View all student accounts',
+        icon: <GraduationCap className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+        to: '/admin/users?role=STUDENT',
+      },
+      {
+        title: 'Total Recruiters',
+        value: stats?.totalRecruiters ?? 0,
+        hint: 'View all recruiter accounts',
+        icon: <UserCheck className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+        to: '/admin/users?role=RECRUITER',
+      },
+      {
+        title: 'Total Companies',
+        value: stats?.totalCompanies ?? 0,
+        hint: 'Browse all registered employers',
+        icon: <Building2 className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+        to: '/admin/companies',
+      },
+      {
+        title: 'Total Jobs',
+        value: stats?.totalJobs ?? 0,
+        hint: 'Open all job listings',
+        icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
+        to: '/admin/jobs',
+      },
+      {
+        title: 'Active Jobs',
+        value: stats?.activeJobs ?? 0,
+        hint: 'Currently open listings',
+        icon: <CheckCircle2 className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+        to: '/admin/jobs?status=ACTIVE',
+      },
+      {
+        title: 'Closed Jobs',
+        value: stats?.closedJobs ?? 0,
+        hint: 'Completed or closed postings',
+        icon: <Archive className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-slate-200 bg-slate-100 text-[#475569]',
+        to: '/admin/jobs?status=CLOSED',
+      },
+      {
+        title: 'Draft Jobs',
+        value: stats?.draftJobs ?? 0,
+        hint: 'Unpublished draft postings',
+        icon: <FileEdit className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
+        to: '/admin/jobs?status=DRAFT',
+      },
+      {
+        title: 'Total Applications',
+        value: stats?.totalApplications ?? 0,
+        hint: 'All submitted applications',
+        icon: <FileText className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+        to: '/admin/applications',
+      },
+      {
+        title: 'Pending Applications',
+        value: stats?.pendingApplications ?? 0,
+        hint: 'Awaiting review',
+        icon: <Clock className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
+        to: '/admin/applications?status=PENDING',
+      },
+      {
+        title: 'Shortlisted Applications',
+        value: stats?.shortlistedApplications ?? 0,
+        hint: 'Shortlisted for interviews',
+        icon: <Sparkles className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
+        to: '/admin/applications?status=SHORTLISTED',
+      },
+      {
+        title: 'Rejected Applications',
+        value: stats?.rejectedApplications ?? 0,
+        hint: 'Not selected in screening',
+        icon: <XCircle className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-red-200 bg-red-50 text-[#DC2626]',
+        to: '/admin/applications?status=REJECTED',
+      },
+      {
+        title: 'Selected Placements',
+        value: stats?.selectedPlacements ?? 0,
+        hint: 'Confirmed placement selections',
+        icon: <Award className="h-5 w-5" aria-hidden="true" />,
+        iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+        to: '/admin/applications?status=SELECTED',
+      },
+    ],
+    [stats]
+  );
 
   if (loading) {
     return (
       <div className="space-y-6" role="status" aria-label="Loading admin dashboard">
         <Skeleton className="h-28 w-full rounded-[12px]" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 7 }).map((_, i) => (
+          {Array.from({ length: 12 }).map((_, i) => (
             <Skeleton key={i} className="h-28 rounded-[12px]" />
           ))}
         </div>
@@ -305,26 +295,32 @@ const AdminDashboard = () => {
               <Shield className="h-3 w-3" aria-hidden="true" />
               <span>Admin Console</span>
             </Badge>
+            <Link
+              to="/admin/users?role=ADMIN"
+              className="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-xs font-medium text-[#475569] transition-colors hover:border-[#CBD5E1] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <span>{stats?.totalAdmins ?? 0} Admin{(stats?.totalAdmins ?? 0) === 1 ? '' : 's'}</span>
+            </Link>
           </div>
           <h1 className="mt-2 break-words text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
             {greeting}, {adminLabel}
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Platform overview, account governance, placement analytics, and activity audit trail.
+            Unified platform overview, recruitment pipeline metrics, and administrative controls.
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap gap-2.5">
           <Link
             to="/admin/users"
-            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-[#2563EB] px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] bg-[#2563EB] px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             <Users className="h-4 w-4" aria-hidden="true" />
             <span>Manage Users</span>
           </Link>
           <Link
             to="/admin/reports"
-            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             <FileText className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
             <span>View Reports</span>
@@ -346,80 +342,10 @@ const AdminDashboard = () => {
             icon={c.icon}
             iconClass={c.iconClass}
             to={c.to}
+            ariaLabel={`${c.title}: ${c.value}. ${c.hint}`}
           />
         ))}
       </section>
-
-      {/* Isolated Demo Showcase Dataset Summary */}
-      <Card className="p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold text-[#0F172A]">Demonstration Dataset Breakdown</h2>
-            <Badge variant="neutral">Synthetic / Non-Auth</Badge>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              loading={seedBusy === 'dry-run'}
-              disabled={Boolean(seedBusy)}
-              onClick={handleDemoDryRun}
-            >
-              Preview Dry-Run
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              loading={seedBusy === 'execute'}
-              disabled={Boolean(seedBusy)}
-              onClick={handleDemoExecute}
-            >
-              Execute Demo Seed
-            </Button>
-          </div>
-        </div>
-        <p className="mt-1 text-xs text-[#64748B]">
-          Excluded from genuine platform adoption KPIs. Mutation requires server feature flag authorization.
-        </p>
-
-        {seedError ? (
-          <div id="demo-seed-error" className="mt-3 rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
-            {seedError}
-          </div>
-        ) : null}
-
-        {seedSummary ? (
-          <div id="demo-seed-summary" className="mt-3 rounded-[10px] border border-blue-200 bg-[#EFF6FF] p-3.5 text-xs text-[#0F172A]">
-            <p className="font-semibold">
-              {seedSummary.dryRun ? 'Dry-Run Plan' : 'Seed Result'} · Batch: {seedSummary.batchId}
-            </p>
-            <p className="mt-1 text-[#475569]">{seedSummary.message}</p>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-6">
-              <span>Students: <strong>{seedSummary.studentsInserted}</strong></span>
-              <span>Recruiters: <strong>{seedSummary.recruitersInserted}</strong></span>
-              <span>Companies: <strong>{seedSummary.companiesInserted}</strong></span>
-              <span>Jobs: <strong>{seedSummary.jobsInserted}</strong></span>
-              <span>Apps: <strong>{seedSummary.applicationsInserted}</strong></span>
-              <span>Genuine Users: <strong>{seedSummary.genuineUsersCount}</strong></span>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {demoMetrics.map((m) => (
-            <Link
-              key={m.label}
-              to={m.to}
-              className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 transition-colors hover:border-[#CBD5E1] hover:bg-white"
-            >
-              <p className="text-xs font-medium text-[#64748B]">{m.label}</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-[#0F172A]">{m.value}</p>
-            </Link>
-          ))}
-        </div>
-      </Card>
 
       {/* Recent Activity + Management Shortcuts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -428,12 +354,12 @@ const AdminDashboard = () => {
             <div>
               <h2 className="text-base font-semibold text-[#0F172A]">Recent Platform Activity</h2>
               <p className="mt-1 text-xs text-[#64748B]">
-                Latest audit trail entries derived from platform entities.
+                Latest audit trail entries across users, employers, jobs, and applications.
               </p>
             </div>
             <Link
               to="/admin/audit-logs"
-              className="inline-flex shrink-0 items-center gap-1 rounded-[8px] px-2.5 py-1.5 text-xs font-semibold text-[#2563EB] transition-colors hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[8px] px-2.5 py-1.5 text-xs font-semibold text-[#2563EB] transition-colors hover:bg-[#EFF6FF] hover:text-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               <span>View All Logs</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -461,7 +387,6 @@ const AdminDashboard = () => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={getAuditActionVariant(log.action)}>{log.action}</Badge>
-                      {log.demoData ? <Badge variant="neutral">Demo</Badge> : null}
                       <span className="truncate text-sm font-medium text-[#0F172A]">
                         {log.actor || '—'}
                       </span>
@@ -482,14 +407,14 @@ const AdminDashboard = () => {
 
         <Card className="min-w-0 p-5 sm:p-6 lg:col-span-5">
           <h2 className="text-base font-semibold text-[#0F172A]">Quick Actions</h2>
-          <p className="mt-1 text-xs text-[#64748B]">Navigate to key administrative areas.</p>
+          <p className="mt-1 text-xs text-[#64748B]">Navigate directly to administrative workspaces.</p>
 
           <nav aria-label="Admin quick actions" className="mt-4 space-y-2.5">
             {QUICK_ACTIONS.map(({ to, label, description, icon: Icon }) => (
               <Link
                 key={to}
                 to={to}
-                className="group flex min-h-[48px] items-center justify-between gap-3 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2.5 transition-colors hover:border-[#CBD5E1] hover:bg-[#F8FAFC]"
+                className="group flex min-h-[48px] items-center justify-between gap-3 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2.5 transition-colors hover:border-[#CBD5E1] hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">

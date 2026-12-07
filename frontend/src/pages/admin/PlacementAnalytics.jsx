@@ -84,7 +84,6 @@ const LightTooltip = ({ active, payload, label }) => {
 const PlacementAnalytics = () => {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
-  const [includeDemo, setIncludeDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -99,7 +98,7 @@ const PlacementAnalytics = () => {
     };
   }, []);
 
-  const loadAnalytics = useCallback(async ({ isRefresh = false, showDemo = includeDemo } = {}) => {
+  const loadAnalytics = useCallback(async ({ isRefresh = false } = {}) => {
     const seq = ++seqRef.current;
     if (isRefresh) {
       setRefreshing(true);
@@ -108,7 +107,7 @@ const PlacementAnalytics = () => {
     }
     setError('');
     try {
-      const res = await adminService.getAdminAnalytics({ includeDemo: showDemo });
+      const res = await adminService.getAdminAnalytics();
       if (!mountedRef.current || seqRef.current !== seq) return;
       setData(res || {});
     } catch (err) {
@@ -121,7 +120,7 @@ const PlacementAnalytics = () => {
         setRefreshing(false);
       }
     }
-  }, [includeDemo]);
+  }, []);
 
   useEffect(() => {
     loadAnalytics();
@@ -180,6 +179,7 @@ const PlacementAnalytics = () => {
     const map = data?.jobsByType || {};
     return Object.entries(map)
       .map(([key, value]) => ({
+        rawKey: key,
         name: formatEnumLabel(key),
         count: Number(value) || 0,
       }))
@@ -207,10 +207,10 @@ const PlacementAnalytics = () => {
       {
         title: 'Total Applications',
         value: totalApplications,
-        hint: 'Across all application stages',
+        hint: 'Click to inspect all applications',
         icon: <FileText className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
-        to: '/admin/reports',
+        to: '/admin/applications',
       },
       {
         title: 'Selected Placements',
@@ -218,7 +218,7 @@ const PlacementAnalytics = () => {
         hint: `${selectionRate}% overall selection rate`,
         icon: <Award className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
-        to: '/admin/reports',
+        to: '/admin/applications?status=SELECTED',
       },
       {
         title: 'Jobs Tracked',
@@ -226,10 +226,10 @@ const PlacementAnalytics = () => {
         hint: `Across ${jobsByTypeData.length} job type${jobsByTypeData.length === 1 ? '' : 's'}`,
         icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
-        to: '/admin/reports',
+        to: '/admin/jobs',
       },
       {
-        title: 'Monthly Signups',
+        title: 'Registered Accounts',
         value: totalUsersTracked,
         hint: `${topCompanies.length} top hiring employers`,
         icon: <Users className="h-5 w-5" aria-hidden="true" />,
@@ -268,28 +268,11 @@ const PlacementAnalytics = () => {
             Placement Analytics
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Monthly application volume, confirmed placements, user growth, and employer engagement.
+            Platform-wide application trends, stage conversion, user growth, and top hiring companies.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            aria-pressed={includeDemo}
-            onClick={() => {
-              const next = !includeDemo;
-              setIncludeDemo(next);
-              loadAnalytics({ isRefresh: true, showDemo: next });
-            }}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              includeDemo
-                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC]'
-            }`}
-          >
-            <span>{includeDemo ? 'Showing Genuine + Demo' : 'Genuine Data Only'}</span>
-          </button>
-
           <Button
             variant="outline"
             size="sm"
@@ -339,7 +322,7 @@ const PlacementAnalytics = () => {
                 Monthly Applications &amp; Placements
               </h2>
               <p className="mt-0.5 text-xs text-[#64748B]">
-                Monthly application submissions vs. confirmed student selections
+                Click any bar to inspect applications or placements for that month
               </p>
             </div>
             <Badge variant="information">{monthlyComparison.length} months</Badge>
@@ -377,7 +360,10 @@ const PlacementAnalytics = () => {
                     radius={[6, 6, 0, 0]}
                     maxBarSize={36}
                     cursor="pointer"
-                    onClick={() => navigate('/admin/reports')}
+                    onClick={(barData) => {
+                      const monthId = barData?.payload?.id || barData?.id;
+                      navigate(monthId ? `/admin/applications?month=${encodeURIComponent(monthId)}` : '/admin/applications');
+                    }}
                   />
                   <Bar
                     dataKey="placements"
@@ -386,7 +372,14 @@ const PlacementAnalytics = () => {
                     radius={[6, 6, 0, 0]}
                     maxBarSize={36}
                     cursor="pointer"
-                    onClick={() => navigate('/admin/reports')}
+                    onClick={(barData) => {
+                      const monthId = barData?.payload?.id || barData?.id;
+                      navigate(
+                        monthId
+                          ? `/admin/applications?status=SELECTED&month=${encodeURIComponent(monthId)}`
+                          : '/admin/applications?status=SELECTED'
+                      );
+                    }}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -402,7 +395,7 @@ const PlacementAnalytics = () => {
                 Applications by Status
               </h2>
               <p className="mt-0.5 text-xs text-[#64748B]">
-                Current stage breakdown across all student submissions
+                Click any slice or stage below to open matching applications
               </p>
             </div>
           </div>
@@ -415,10 +408,7 @@ const PlacementAnalytics = () => {
             />
           ) : (
             <div className="space-y-4">
-              <div
-                className="min-w-0 cursor-pointer"
-                onClick={() => navigate('/admin/reports')}
-              >
+              <div className="min-w-0">
                 <ResponsiveContainer width="100%" height={220}>
                   <PieChart>
                     <Pie
@@ -431,7 +421,14 @@ const PlacementAnalytics = () => {
                       outerRadius={84}
                       paddingAngle={2}
                       cursor="pointer"
-                      onClick={() => navigate('/admin/reports')}
+                      onClick={(slice) => {
+                        const rawStatus = slice?.rawKey || slice?.payload?.rawKey;
+                        navigate(
+                          rawStatus
+                            ? `/admin/applications?status=${encodeURIComponent(rawStatus)}`
+                            : '/admin/applications'
+                        );
+                      }}
                     >
                       {statusData.map((entry) => (
                         <Cell
@@ -452,8 +449,10 @@ const PlacementAnalytics = () => {
                   <button
                     key={entry.rawKey}
                     type="button"
-                    onClick={() => navigate('/admin/reports')}
-                    aria-label={`${entry.name}: ${entry.value}. View detailed platform reports`}
+                    onClick={() =>
+                      navigate(`/admin/applications?status=${encodeURIComponent(entry.rawKey)}`)
+                    }
+                    aria-label={`${entry.name}: ${entry.value}. Filter applications to ${entry.name}`}
                     className="flex w-full cursor-pointer items-center justify-between rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-left text-xs transition-all duration-150 hover:border-slate-300 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                   >
                     <span className="flex items-center gap-2 font-medium text-[#0F172A]">
@@ -492,7 +491,7 @@ const PlacementAnalytics = () => {
             />
           ) : (
             <div
-              className="min-w-0 cursor-pointer"
+              className="min-w-0 cursor-pointer rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
               onClick={() => navigate('/admin/users')}
               role="button"
               tabIndex={0}
@@ -547,7 +546,7 @@ const PlacementAnalytics = () => {
             <div>
               <h2 className="text-base font-semibold text-[#0F172A]">Jobs by Employment Type</h2>
               <p className="mt-0.5 text-xs text-[#64748B]">
-                Distribution of campus postings by employment category
+                Click a category bar to view jobs of that employment type
               </p>
             </div>
           </div>
@@ -583,7 +582,14 @@ const PlacementAnalytics = () => {
                     radius={[6, 6, 0, 0]}
                     maxBarSize={44}
                     cursor="pointer"
-                    onClick={() => navigate('/admin/reports')}
+                    onClick={(barData) => {
+                      const rawType = barData?.rawKey || barData?.payload?.rawKey;
+                      navigate(
+                        rawType
+                          ? `/admin/jobs?employmentType=${encodeURIComponent(rawType)}`
+                          : '/admin/jobs'
+                      );
+                    }}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -598,7 +604,7 @@ const PlacementAnalytics = () => {
           <div>
             <h2 className="text-base font-semibold text-[#0F172A]">Top Hiring Companies</h2>
             <p className="text-xs text-[#64748B]">
-              Employers ranked by active job count and received student applications
+              Click any employer row to inspect its company profile and job postings
             </p>
           </div>
           <Badge variant="neutral">{topCompanies.length} ranked</Badge>
@@ -631,12 +637,14 @@ const PlacementAnalytics = () => {
                     const jobs = Number(company?.jobCount) || 0;
                     const pct = Math.max(4, Math.round((apps / maxCompanyApplications) * 100));
                     const companyName = company?.companyName || '';
-                    const targetUrl = companyName
+                    const targetUrl = company?.companyId
+                      ? `/admin/companies/${company.companyId}`
+                      : companyName
                       ? `/admin/companies?search=${encodeURIComponent(companyName)}`
                       : '/admin/companies';
                     return (
                       <tr
-                        key={`${companyName || 'company'}-${idx}`}
+                        key={`${company?.companyId ?? companyName}-${idx}`}
                         onClick={() => navigate(targetUrl)}
                         className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
                       >
@@ -647,7 +655,8 @@ const PlacementAnalytics = () => {
                               e.stopPropagation();
                               navigate(targetUrl);
                             }}
-                            className="flex items-center gap-2.5 text-left hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded"
+                            aria-label={`View employer profile for ${companyName || 'company'}`}
+                            className="flex items-center gap-2.5 rounded text-left hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                           >
                             <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#EFF6FF] text-xs font-semibold text-[#2563EB]">
                               {idx + 1}
@@ -676,12 +685,14 @@ const PlacementAnalytics = () => {
             <div className="divide-y divide-[#E2E8F0] md:hidden">
               {topCompanies.map((company, idx) => {
                 const companyName = company?.companyName || '';
-                const targetUrl = companyName
+                const targetUrl = company?.companyId
+                  ? `/admin/companies/${company.companyId}`
+                  : companyName
                   ? `/admin/companies?search=${encodeURIComponent(companyName)}`
                   : '/admin/companies';
                 return (
                   <button
-                    key={`${companyName || 'company'}-${idx}`}
+                    key={`${company?.companyId ?? companyName}-${idx}`}
                     type="button"
                     onClick={() => navigate(targetUrl)}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"

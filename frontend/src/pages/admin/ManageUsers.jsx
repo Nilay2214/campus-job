@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Search, ShieldAlert, UserX, Users as UsersIcon } from 'lucide-react';
+import { Download, Search, ShieldAlert, UserX, Users as UsersIcon } from 'lucide-react';
 import adminService from '../../services/adminService';
 import Pagination from '../../components/jobs/Pagination';
 import Alert from '../../components/ui/Alert';
@@ -16,26 +16,23 @@ import {
   extractSectionError,
   formatShortDate,
   getRoleBadgeVariant,
+  triggerBlobDownload,
 } from '../../utils/adminDashboardUtils';
 
 const ROLE_OPTIONS = ['', 'STUDENT', 'RECRUITER', 'ADMIN'];
 const VALID_ROLES = ['STUDENT', 'RECRUITER', 'ADMIN'];
 const VALID_STATUSES = ['ACTIVE', 'DISABLED'];
-const ORIGIN_OPTIONS = [
-  { value: '', label: 'All Origins' },
-  { value: 'GENUINE', label: 'Genuine Users' },
-  { value: 'DEMO', label: 'Demo Accounts' },
-];
-const VALID_ORIGINS = ['GENUINE', 'DEMO'];
 
 const ManageUsers = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [users, setUsers] = useState([]);
+  const [exporting, setExporting] = useState(false);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [sortBy, setSortBy] = useState('idDesc');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
@@ -50,17 +47,12 @@ const ManageUsers = () => {
     return VALID_STATUSES.includes(raw) ? raw : '';
   }, [searchParams]);
 
-  const originFilter = useMemo(() => {
-    const raw = String(searchParams.get('origin') ?? '').trim().toUpperCase();
-    return VALID_ORIGINS.includes(raw) ? raw : '';
-  }, [searchParams]);
-
   useEffect(() => {
     setPage(0);
-  }, [roleFilter, statusFilter, originFilter]);
+  }, [roleFilter, statusFilter]);
 
   const updateUserFilters = useCallback(
-    ({ role, status, origin }) => {
+    ({ role, status }) => {
       const next = new URLSearchParams(searchParams);
       if (role !== undefined) {
         const normalizedRole = String(role ?? '').trim().toUpperCase();
@@ -76,14 +68,6 @@ const ManageUsers = () => {
           next.set('status', normalizedStatus);
         } else {
           next.delete('status');
-        }
-      }
-      if (origin !== undefined) {
-        const normalizedOrigin = String(origin ?? '').trim().toUpperCase();
-        if (VALID_ORIGINS.includes(normalizedOrigin)) {
-          next.set('origin', normalizedOrigin);
-        } else {
-          next.delete('origin');
         }
       }
       setSearchParams(next);
@@ -144,16 +128,12 @@ const ManageUsers = () => {
         !statusFilter ||
         (statusFilter === 'ACTIVE' && Boolean(u.enabled)) ||
         (statusFilter === 'DISABLED' && !u.enabled);
-      const matchesOrigin =
-        !originFilter ||
-        (originFilter === 'DEMO' && Boolean(u.demoData)) ||
-        (originFilter === 'GENUINE' && !u.demoData);
       const matchesSearch =
         !q ||
         String(u.email ?? '').toLowerCase().includes(q) ||
         String(u.fullName ?? '').toLowerCase().includes(q) ||
         String(u.id ?? '').includes(q);
-      return matchesRole && matchesStatus && matchesOrigin && matchesSearch;
+      return matchesRole && matchesStatus && matchesSearch;
     });
 
     const sorted = [...list];
@@ -170,7 +150,7 @@ const ManageUsers = () => {
       return Number(b.id ?? 0) - Number(a.id ?? 0);
     });
     return sorted;
-  }, [users, search, roleFilter, statusFilter, originFilter, sortBy]);
+  }, [users, search, roleFilter, statusFilter, sortBy]);
 
   const totalElements = filteredAndSorted.length;
   const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
@@ -202,6 +182,25 @@ const ManageUsers = () => {
       if (mountedRef.current) {
         setToggling(false);
       }
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const params = {};
+      if (roleFilter) params.role = roleFilter;
+      if (statusFilter) params.status = statusFilter;
+      if (search.trim()) params.search = search.trim();
+      const blob = await adminService.exportUsersCsv(params);
+      triggerBlobDownload(blob, `campusjobs-users-${new Date().toISOString().slice(0, 10)}.csv`);
+    } catch (e) {
+      if (e?.status !== 401) {
+        toast.error(extractSectionError(e, 'Failed to export users CSV'));
+      }
+    } finally {
+      if (mountedRef.current) setExporting(false);
     }
   };
 
@@ -252,9 +251,20 @@ const ManageUsers = () => {
             Manage Users
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Inspect user accounts, filter by role or status, and enable or disable access.
+            Inspect all platform accounts, click any row for full profile history, or manage access.
           </p>
         </div>
+
+        <Button
+          variant="primary"
+          size="sm"
+          loading={exporting}
+          disabled={exporting || totalElements === 0}
+          onClick={handleExportCsv}
+        >
+          <Download className="h-4 w-4" aria-hidden="true" />
+          <span>Export CSV</span>
+        </Button>
       </header>
 
       {/* Search & Filters */}
@@ -269,7 +279,7 @@ const ManageUsers = () => {
                 setSearch(e.target.value);
                 setPage(0);
               }}
-              placeholder="Search by email or ID..."
+              placeholder="Search by name, email, or ID..."
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
@@ -307,50 +317,26 @@ const ManageUsers = () => {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-[#64748B]">Role:</span>
-            {ROLE_OPTIONS.map((r) => {
-              const active = roleFilter === r;
-              return (
-                <button
-                  key={r || 'ALL'}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => updateUserFilters({ role: r })}
-                  className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    active
-                      ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                      : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
-                  }`}
-                >
-                  {r || 'ALL'}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-[#64748B]">Origin:</span>
-            {ORIGIN_OPTIONS.map((o) => {
-              const active = originFilter === o.value;
-              return (
-                <button
-                  key={o.value || 'ALL_ORIGINS'}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => updateUserFilters({ origin: o.value })}
-                  className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    active
-                      ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                      : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
-                  }`}
-                >
-                  {o.label}
-                </button>
-              );
-            })}
-          </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-4">
+          <span className="text-xs font-medium text-[#64748B]">Role:</span>
+          {ROLE_OPTIONS.map((r) => {
+            const active = roleFilter === r;
+            return (
+              <button
+                key={r || 'ALL'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => updateUserFilters({ role: r })}
+                className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                    : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                }`}
+              >
+                {r || 'ALL'}
+              </button>
+            );
+          })}
         </div>
       </Card>
 
@@ -360,10 +346,10 @@ const ManageUsers = () => {
           icon={UserX}
           title="No users found"
           description="No registered users match your current search or filter selection."
-          actionLabel={search || roleFilter || statusFilter || originFilter ? 'Clear Filters' : undefined}
+          actionLabel={search || roleFilter || statusFilter ? 'Clear Filters' : undefined}
           onAction={() => {
             setSearch('');
-            updateUserFilters({ role: '', status: '', origin: '' });
+            updateUserFilters({ role: '', status: '' });
           }}
         />
       ) : (
@@ -375,7 +361,7 @@ const ManageUsers = () => {
                 <thead>
                   <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
                     <th className="px-5 py-3.5">ID</th>
-                    <th className="px-4 py-3.5">Email</th>
+                    <th className="px-4 py-3.5">User</th>
                     <th className="px-4 py-3.5">Role</th>
                     <th className="px-4 py-3.5">Status</th>
                     <th className="px-4 py-3.5">Registered</th>
@@ -386,14 +372,26 @@ const ManageUsers = () => {
                   {paginatedUsers.map((u) => {
                     const isProtectedAdmin =
                       String(u.role).toUpperCase() === 'ADMIN' && Boolean(u.enabled);
+                    const detailUrl = `/admin/users/${u.id}`;
                     return (
-                      <tr key={u.id} className="hover:bg-[#F8FAFC]">
+                      <tr
+                        key={u.id}
+                        onClick={() => navigate(detailUrl)}
+                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                      >
                         <td className="px-5 py-4 text-xs font-medium text-[#64748B]">#{u.id}</td>
                         <td className="px-4 py-4">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium text-[#0F172A]">{u.email}</span>
-                            {u.demoData ? <Badge variant="neutral">Demo</Badge> : null}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(detailUrl);
+                            }}
+                            aria-label={`View user details for ${u.email}`}
+                            className="rounded text-left font-medium text-[#0F172A] hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                          >
+                            {u.email}
+                          </button>
                           {u.fullName ? (
                             <p className="mt-0.5 text-xs text-[#64748B]">{u.fullName}</p>
                           ) : null}
@@ -402,8 +400,8 @@ const ManageUsers = () => {
                           <Badge variant={getRoleBadgeVariant(u.role)}>{u.role}</Badge>
                         </td>
                         <td className="px-4 py-4">
-                          <Badge variant={u.demoData ? 'neutral' : u.enabled ? 'success' : 'danger'}>
-                            {u.demoData ? 'Demo (Locked)' : u.enabled ? 'Active' : 'Disabled'}
+                          <Badge variant={u.enabled ? 'success' : 'neutral'}>
+                            {u.enabled ? 'Active' : 'Disabled'}
                           </Badge>
                         </td>
                         <td className="whitespace-nowrap px-4 py-4 text-xs text-[#64748B]">
@@ -413,11 +411,14 @@ const ManageUsers = () => {
                           <Button
                             variant={u.enabled ? 'danger' : 'primary'}
                             size="sm"
-                            onClick={() => confirmToggle(u, !u.enabled)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              confirmToggle(u, !u.enabled);
+                            }}
                             disabled={isProtectedAdmin || Boolean(u.demoData)}
                             title={
                               u.demoData
-                                ? 'Demo accounts cannot authenticate'
+                                ? 'Protected non-authentication account'
                                 : isProtectedAdmin
                                 ? 'Cannot disable the last/active ADMIN account'
                                 : u.enabled
@@ -441,14 +442,16 @@ const ManageUsers = () => {
             {paginatedUsers.map((u) => {
               const isProtectedAdmin =
                 String(u.role).toUpperCase() === 'ADMIN' && Boolean(u.enabled);
+              const detailUrl = `/admin/users/${u.id}`;
               return (
-                <Card key={u.id} className="p-4">
+                <Card
+                  key={u.id}
+                  onClick={() => navigate(detailUrl)}
+                  className="cursor-pointer p-4 transition-colors hover:border-slate-300"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-xs font-medium text-[#64748B]">ID #{u.id}</p>
-                        {u.demoData ? <Badge variant="neutral">Demo</Badge> : null}
-                      </div>
+                      <p className="text-xs font-medium text-[#64748B]">ID #{u.id}</p>
                       <p className="mt-0.5 truncate text-sm font-semibold text-[#0F172A]">
                         {u.email}
                       </p>
@@ -456,8 +459,8 @@ const ManageUsers = () => {
                         <p className="truncate text-xs text-[#64748B]">{u.fullName}</p>
                       ) : null}
                     </div>
-                    <Badge variant={u.demoData ? 'neutral' : u.enabled ? 'success' : 'danger'} className="shrink-0">
-                      {u.demoData ? 'Demo (Locked)' : u.enabled ? 'Active' : 'Disabled'}
+                    <Badge variant={u.enabled ? 'success' : 'neutral'} className="shrink-0">
+                      {u.enabled ? 'Active' : 'Disabled'}
                     </Badge>
                   </div>
 
@@ -470,7 +473,10 @@ const ManageUsers = () => {
                     <Button
                       variant={u.enabled ? 'danger' : 'primary'}
                       size="sm"
-                      onClick={() => confirmToggle(u, !u.enabled)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        confirmToggle(u, !u.enabled);
+                      }}
                       disabled={isProtectedAdmin || Boolean(u.demoData)}
                     >
                       {u.demoData ? 'Locked' : u.enabled ? 'Disable' : 'Enable'}

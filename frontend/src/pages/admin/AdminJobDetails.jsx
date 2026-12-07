@@ -91,9 +91,9 @@ const AdminJobDetails = () => {
         <span>Back to Manage Jobs</span>
       </Link>
 
-      <Card className="p-5 sm:p-6">
+      <Card className="min-w-0 p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-2">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
                 <Briefcase className="h-4 w-4" aria-hidden="true" />
@@ -102,34 +102,36 @@ const AdminJobDetails = () => {
               {job.employmentType ? <Badge variant="neutral">{job.employmentType}</Badge> : null}
               {job.workMode ? <Badge variant="neutral">{job.workMode}</Badge> : null}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">{job.title}</h1>
+            <h1 className="max-w-full break-words text-2xl font-bold tracking-tight text-[#0F172A] [overflow-wrap:anywhere]">
+              {job.title}
+            </h1>
             <div className="flex flex-wrap items-center gap-4 text-xs text-[#64748B]">
               {job.companyId ? (
                 <button
                   type="button"
                   onClick={() => navigate(`/admin/companies/${job.companyId}`)}
-                  className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:underline"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 font-medium text-[#2563EB] hover:underline"
                 >
-                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{job.companyName}</span>
+                  <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{job.companyName}</span>
                 </button>
               ) : null}
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                 <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{job.location || '—'}</span>
+                <span className="break-words [overflow-wrap:anywhere]">{job.location || '—'}</span>
               </span>
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                 <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Deadline: {formatShortDate(job.deadline)}</span>
+                <span className="break-words [overflow-wrap:anywhere]">Deadline: {formatShortDate(job.deadline)}</span>
               </span>
               {job.recruiterId ? (
                 <button
                   type="button"
                   onClick={() => navigate(`/admin/users/${job.recruiterId}`)}
-                  className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:underline"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 font-medium text-[#2563EB] hover:underline"
                 >
-                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{job.recruiterEmail}</span>
+                  <UserCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{job.recruiterEmail}</span>
                 </button>
               ) : null}
             </div>
@@ -146,29 +148,29 @@ const AdminJobDetails = () => {
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-4 border-t border-[#E2E8F0] pt-5 md:grid-cols-3 text-sm">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-medium text-[#64748B]">Compensation</p>
-            <p className="mt-1 font-semibold text-[#0F172A]">{formatSalaryRange(job.salaryMin, job.salaryMax)}</p>
+            <p className="mt-1 break-words font-semibold text-[#0F172A] [overflow-wrap:anywhere]">{formatSalaryRange(job.salaryMin, job.salaryMax)}</p>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-medium text-[#64748B]">Experience</p>
-            <p className="mt-1 font-semibold text-[#0F172A]">{job.experience || '—'}</p>
+            <p className="mt-1 break-words font-semibold text-[#0F172A] [overflow-wrap:anywhere]">{job.experience || '—'}</p>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-medium text-[#64748B]">Required Skills</p>
-            <p className="mt-1 text-[#0F172A]">{job.requiredSkills || '—'}</p>
+            <p className="mt-1 break-words text-[#0F172A] [overflow-wrap:anywhere]">{job.requiredSkills || '—'}</p>
           </div>
         </div>
 
         <div className="mt-5 border-t border-[#E2E8F0] pt-5 space-y-3 text-sm text-[#475569]">
           <div>
             <h2 className="text-sm font-semibold text-[#0F172A]">Description</h2>
-            <p className="mt-1 whitespace-pre-line">{job.description || '—'}</p>
+            <p className="mt-1 max-w-full whitespace-pre-line break-words [overflow-wrap:anywhere]">{job.description || '—'}</p>
           </div>
           {job.eligibility ? (
             <div>
               <h2 className="text-sm font-semibold text-[#0F172A]">Eligibility</h2>
-              <p className="mt-1 whitespace-pre-line">{job.eligibility}</p>
+              <p className="mt-1 max-w-full whitespace-pre-line break-words [overflow-wrap:anywhere]">{job.eligibility}</p>
             </div>
           ) : null}
         </div>
@@ -205,8 +207,8 @@ const AdminJobDetails = () => {
                       className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
                     >
                       <td className="px-6 py-3.5">
-                        <p className="font-semibold text-[#0F172A]">{app.studentName || 'Unknown candidate'}</p>
-                        <p className="text-xs text-[#64748B]">{app.studentEmail || '—'}</p>
+                        <p className="break-words font-semibold text-[#0F172A] [overflow-wrap:anywhere]">{app.studentName || 'Unknown candidate'}</p>
+                        <p className="break-words text-xs text-[#64748B] [overflow-wrap:anywhere]">{app.studentEmail || '—'}</p>
                       </td>
                       <td className="px-4 py-3.5 text-xs text-[#64748B]">
                         {app.branch || '—'}{app.cgpa ? ` · ${app.cgpa} CGPA` : ''}

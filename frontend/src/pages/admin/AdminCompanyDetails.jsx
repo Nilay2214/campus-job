@@ -91,47 +91,67 @@ const AdminCompanyDetails = () => {
         <span>Back to Manage Companies</span>
       </Link>
 
-      <Card className="p-5 sm:p-6">
+      <Card className="min-w-0 p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-2">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
                 <Building2 className="h-4 w-4" aria-hidden="true" />
               </span>
-              {company.industry ? <Badge variant="neutral">{company.industry}</Badge> : null}
-              {company.companySize ? <Badge variant="neutral">{company.companySize}</Badge> : null}
+              {company.industry ? (
+                <Badge
+                  variant="neutral"
+                  className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]"
+                >
+                  {company.industry}
+                </Badge>
+              ) : null}
+              {company.companySize ? (
+                <Badge
+                  variant="neutral"
+                  className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]"
+                >
+                  {company.companySize}
+                </Badge>
+              ) : null}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">{company.name}</h1>
+            <h1 className="max-w-full break-words text-2xl font-bold tracking-tight text-[#0F172A] [overflow-wrap:anywhere]">
+              {company.name}
+            </h1>
             <div className="flex flex-wrap items-center gap-4 text-xs text-[#64748B]">
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                 <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{company.location || '—'}</span>
+                <span className="break-words [overflow-wrap:anywhere]">{company.location || '—'}</span>
               </span>
               {safeWebsite ? (
                 <a
                   href={safeWebsite}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:underline"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 font-medium text-[#2563EB] hover:underline"
                 >
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{company.website}</span>
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{company.website}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                 </a>
               ) : null}
               {company.recruiterId ? (
                 <button
                   type="button"
                   onClick={() => navigate(`/admin/users/${company.recruiterId}`)}
-                  className="inline-flex items-center gap-1 font-medium text-[#2563EB] hover:underline"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 text-left font-medium text-[#2563EB] hover:underline"
                 >
-                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Recruiter: {company.recruiterEmail}</span>
+                  <UserCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                    Recruiter: {company.recruiterEmail}
+                  </span>
                 </button>
               ) : null}
             </div>
             {company.description ? (
-              <p className="pt-2 text-sm leading-6 text-[#475569]">{company.description}</p>
+              <p className="max-w-full break-words pt-2 text-sm leading-6 text-[#475569] [overflow-wrap:anywhere]">
+                {company.description}
+              </p>
             ) : null}
           </div>
 
@@ -189,8 +209,12 @@ const AdminCompanyDetails = () => {
                       onClick={() => navigate(`/admin/jobs/${job.id}`)}
                       className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
                     >
-                      <td className="px-6 py-3.5 font-semibold text-[#0F172A]">{job.title}</td>
-                      <td className="px-4 py-3.5 text-xs text-[#64748B]">{job.location || '—'}</td>
+                      <td className="max-w-0 break-words px-6 py-3.5 font-semibold text-[#0F172A] [overflow-wrap:anywhere]">
+                        {job.title}
+                      </td>
+                      <td className="max-w-0 break-words px-4 py-3.5 text-xs text-[#64748B] [overflow-wrap:anywhere]">
+                        {job.location || '—'}
+                      </td>
                       <td className="px-4 py-3.5 text-xs text-[#64748B]">
                         {formatSalaryRange(job.salaryMin, job.salaryMax)}
                       </td>

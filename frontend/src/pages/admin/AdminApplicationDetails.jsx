@@ -128,9 +128,9 @@ const AdminApplicationDetails = () => {
         <span>Back to Applications</span>
       </Link>
 
-      <Card className="p-5 sm:p-6">
+      <Card className="min-w-0 p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-2">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
                 <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
@@ -138,17 +138,17 @@ const AdminApplicationDetails = () => {
               <Badge variant="neutral">Application #{app.id}</Badge>
               <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+            <h1 className="max-w-full break-words text-2xl font-bold tracking-tight text-[#0F172A] [overflow-wrap:anywhere]">
               {app.studentName || 'Unknown Candidate'}
             </h1>
             <p className="flex flex-wrap items-center gap-4 text-xs text-[#64748B]">
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                 <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{app.studentEmail || '—'}</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{app.studentEmail || '—'}</span>
               </span>
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                 <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Applied {formatShortDate(app.appliedAt)}</span>
+                <span className="break-words [overflow-wrap:anywhere]">Applied {formatShortDate(app.appliedAt)}</span>
               </span>
             </p>
           </div>
@@ -163,23 +163,23 @@ const AdminApplicationDetails = () => {
       </Card>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Card className="p-5 sm:p-6 space-y-3">
+        <Card className="min-w-0 p-5 sm:p-6 space-y-3">
           <h2 className="flex items-center gap-2 text-base font-semibold text-[#0F172A]">
             <User className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
             <span>Candidate Summary</span>
           </h2>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#64748B]">Name</dt>
-              <dd className="font-medium text-[#0F172A]">{app.studentName || '—'}</dd>
+            <div className="flex min-w-0 justify-between gap-2">
+              <dt className="shrink-0 text-[#64748B]">Name</dt>
+              <dd className="min-w-0 max-w-full break-words text-right font-medium text-[#0F172A] [overflow-wrap:anywhere]">{app.studentName || '—'}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#64748B]">Branch</dt>
-              <dd className="font-medium text-[#0F172A]">{app.branch || '—'}</dd>
+            <div className="flex min-w-0 justify-between gap-2">
+              <dt className="shrink-0 text-[#64748B]">Branch</dt>
+              <dd className="min-w-0 max-w-full break-words text-right font-medium text-[#0F172A] [overflow-wrap:anywhere]">{app.branch || '—'}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#64748B]">CGPA</dt>
-              <dd className="font-medium text-[#0F172A]">{app.cgpa || '—'}</dd>
+            <div className="flex min-w-0 justify-between gap-2">
+              <dt className="shrink-0 text-[#64748B]">CGPA</dt>
+              <dd className="min-w-0 max-w-full break-words text-right font-medium text-[#0F172A] [overflow-wrap:anywhere]">{app.cgpa || '—'}</dd>
             </div>
           </dl>
           {app.studentUserId ? (
@@ -193,23 +193,23 @@ const AdminApplicationDetails = () => {
           ) : null}
         </Card>
 
-        <Card className="p-5 sm:p-6 space-y-3">
+        <Card className="min-w-0 p-5 sm:p-6 space-y-3">
           <h2 className="flex items-center gap-2 text-base font-semibold text-[#0F172A]">
             <Briefcase className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
             <span>Opportunity Details</span>
           </h2>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#64748B]">Role</dt>
-              <dd className="font-medium text-[#0F172A]">{app.jobTitle || '—'}</dd>
+            <div className="flex min-w-0 justify-between gap-2">
+              <dt className="shrink-0 text-[#64748B]">Role</dt>
+              <dd className="min-w-0 max-w-full break-words text-right font-medium text-[#0F172A] [overflow-wrap:anywhere]">{app.jobTitle || '—'}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#64748B]">Company</dt>
-              <dd className="font-medium text-[#0F172A]">{app.companyName || '—'}</dd>
+            <div className="flex min-w-0 justify-between gap-2">
+              <dt className="shrink-0 text-[#64748B]">Company</dt>
+              <dd className="min-w-0 max-w-full break-words text-right font-medium text-[#0F172A] [overflow-wrap:anywhere]">{app.companyName || '—'}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-[#64748B]">Job Status</dt>
-              <dd className="font-medium text-[#0F172A]">{app.jobStatus || '—'}</dd>
+            <div className="flex min-w-0 justify-between gap-2">
+              <dt className="shrink-0 text-[#64748B]">Job Status</dt>
+              <dd className="min-w-0 max-w-full break-words text-right font-medium text-[#0F172A] [overflow-wrap:anywhere]">{app.jobStatus || '—'}</dd>
             </div>
           </dl>
           <div className="flex flex-wrap gap-2">

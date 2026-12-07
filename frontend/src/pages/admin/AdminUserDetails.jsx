@@ -131,9 +131,9 @@ const AdminUserDetails = () => {
         </Link>
       </div>
 
-      <Card className="p-5 sm:p-6">
+      <Card className="min-w-0 p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-2">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
                 <User className="h-4 w-4" aria-hidden="true" />
@@ -145,16 +145,18 @@ const AdminUserDetails = () => {
               {detail.emailVerified ? <Badge variant="information">Email Verified</Badge> : null}
               {detail.phoneVerified ? <Badge variant="information">Phone Verified</Badge> : null}
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+            <h1 className="max-w-full break-words text-2xl font-bold tracking-tight text-[#0F172A] [overflow-wrap:anywhere]">
               {detail.fullName || detail.email}
             </h1>
             <p className="flex flex-wrap items-center gap-4 text-sm text-[#64748B]">
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
                 <Mail className="h-4 w-4" aria-hidden="true" />
-                <span>{detail.email}</span>
+                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{detail.email}</span>
               </span>
-              <span>User ID #{detail.id}</span>
-              <span>Joined {formatShortDate(detail.createdAt)}</span>
+              <span className="max-w-full break-words [overflow-wrap:anywhere]">User ID #{detail.id}</span>
+              <span className="max-w-full break-words [overflow-wrap:anywhere]">
+                Joined {formatShortDate(detail.createdAt)}
+              </span>
             </p>
           </div>
 
@@ -180,7 +182,7 @@ const AdminUserDetails = () => {
 
       {detail.role === 'STUDENT' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="p-5 sm:p-6 lg:col-span-5 space-y-4">
+          <Card className="min-w-0 p-5 sm:p-6 lg:col-span-5 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-[#0F172A]">Student Profile</h2>
               {sp?.hasResume ? (
@@ -191,21 +193,21 @@ const AdminUserDetails = () => {
               ) : null}
             </div>
             {sp ? (
-              <dl className="grid grid-cols-2 gap-3 text-xs">
-                <div><dt className="text-[#64748B]">College</dt><dd className="mt-0.5 font-medium text-[#0F172A]">{sp.collegeName || '—'}</dd></div>
-                <div><dt className="text-[#64748B]">Branch</dt><dd className="mt-0.5 font-medium text-[#0F172A]">{sp.branch || '—'}</dd></div>
-                <div><dt className="text-[#64748B]">CGPA</dt><dd className="mt-0.5 font-medium text-[#0F172A]">{sp.cgpa || '—'}</dd></div>
-                <div><dt className="text-[#64748B]">Graduation</dt><dd className="mt-0.5 font-medium text-[#0F172A]">{sp.graduationYear || '—'}</dd></div>
-                <div className="col-span-2"><dt className="text-[#64748B]">Preferred Role</dt><dd className="mt-0.5 font-medium text-[#0F172A]">{sp.preferredRole || '—'}</dd></div>
-                <div className="col-span-2"><dt className="text-[#64748B]">Skills</dt><dd className="mt-0.5 font-medium text-[#0F172A]">{sp.skills || '—'}</dd></div>
-                <div className="col-span-2"><dt className="text-[#64748B]">Location</dt><dd className="mt-0.5 font-medium text-[#0F172A]">{sp.address || '—'}</dd></div>
+              <dl className="grid min-w-0 grid-cols-2 gap-3 text-xs">
+                <div className="min-w-0"><dt className="text-[#64748B]">College</dt><dd className="mt-0.5 break-words font-medium text-[#0F172A] [overflow-wrap:anywhere]">{sp.collegeName || '—'}</dd></div>
+                <div className="min-w-0"><dt className="text-[#64748B]">Branch</dt><dd className="mt-0.5 break-words font-medium text-[#0F172A] [overflow-wrap:anywhere]">{sp.branch || '—'}</dd></div>
+                <div className="min-w-0"><dt className="text-[#64748B]">CGPA</dt><dd className="mt-0.5 break-words font-medium text-[#0F172A] [overflow-wrap:anywhere]">{sp.cgpa || '—'}</dd></div>
+                <div className="min-w-0"><dt className="text-[#64748B]">Graduation</dt><dd className="mt-0.5 break-words font-medium text-[#0F172A] [overflow-wrap:anywhere]">{sp.graduationYear || '—'}</dd></div>
+                <div className="col-span-2 min-w-0"><dt className="text-[#64748B]">Preferred Role</dt><dd className="mt-0.5 break-words font-medium text-[#0F172A] [overflow-wrap:anywhere]">{sp.preferredRole || '—'}</dd></div>
+                <div className="col-span-2 min-w-0"><dt className="text-[#64748B]">Skills</dt><dd className="mt-0.5 break-words font-medium text-[#0F172A] [overflow-wrap:anywhere]">{sp.skills || '—'}</dd></div>
+                <div className="col-span-2 min-w-0"><dt className="text-[#64748B]">Location</dt><dd className="mt-0.5 break-words font-medium text-[#0F172A] [overflow-wrap:anywhere]">{sp.address || '—'}</dd></div>
               </dl>
             ) : (
               <p className="text-sm text-[#64748B]">No academic profile created yet.</p>
             )}
           </Card>
 
-          <Card className="overflow-hidden lg:col-span-7">
+          <Card className="min-w-0 overflow-hidden lg:col-span-7">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
               <h2 className="text-base font-semibold text-[#0F172A]">Applications</h2>
               <Badge variant="neutral">{detail.applications?.length ?? 0}</Badge>
@@ -223,9 +225,9 @@ const AdminUserDetails = () => {
                       onClick={() => navigate(`/admin/applications/${app.id}`)}
                       className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[#F8FAFC]"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-[#0F172A]">{app.jobTitle || 'Untitled job'}</p>
-                        <p className="truncate text-xs text-[#64748B]">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-medium text-[#0F172A] [overflow-wrap:anywhere]">{app.jobTitle || 'Untitled job'}</p>
+                        <p className="break-words text-xs text-[#64748B] [overflow-wrap:anywhere]">
                           {app.companyName || '—'} · Applied {formatShortDate(app.appliedAt)}
                         </p>
                       </div>
@@ -241,7 +243,7 @@ const AdminUserDetails = () => {
 
       {detail.role === 'RECRUITER' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="overflow-hidden lg:col-span-5">
+          <Card className="min-w-0 overflow-hidden lg:col-span-5">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
               <h2 className="flex items-center gap-2 text-base font-semibold text-[#0F172A]">
                 <Building2 className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
@@ -260,9 +262,9 @@ const AdminUserDetails = () => {
                     onClick={() => navigate(`/admin/companies/${c.id}`)}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[#F8FAFC]"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-[#0F172A]">{c.name}</p>
-                      <p className="truncate text-xs text-[#64748B]">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-semibold text-[#0F172A] [overflow-wrap:anywhere]">{c.name}</p>
+                      <p className="break-words text-xs text-[#64748B] [overflow-wrap:anywhere]">
                         {c.industry || '—'} · {c.location || '—'}
                       </p>
                     </div>
@@ -273,7 +275,7 @@ const AdminUserDetails = () => {
             )}
           </Card>
 
-          <Card className="overflow-hidden lg:col-span-7">
+          <Card className="min-w-0 overflow-hidden lg:col-span-7">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
               <h2 className="flex items-center gap-2 text-base font-semibold text-[#0F172A]">
                 <Briefcase className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
@@ -294,9 +296,9 @@ const AdminUserDetails = () => {
                       onClick={() => navigate(`/admin/jobs/${job.id}`)}
                       className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[#F8FAFC]"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-[#0F172A]">{job.title}</p>
-                        <p className="truncate text-xs text-[#64748B]">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-medium text-[#0F172A] [overflow-wrap:anywhere]">{job.title}</p>
+                        <p className="break-words text-xs text-[#64748B] [overflow-wrap:anywhere]">
                           {job.location || '—'} · {job.applicationCount ?? 0} applications
                         </p>
                       </div>

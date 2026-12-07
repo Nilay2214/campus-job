@@ -361,21 +361,28 @@ class UnifiedJobDiscoveryIntegrationTest {
                 .andExpect(jsonPath("$.status").value("SELECTED"))
                 .andExpect(jsonPath("$.practiceApplication").value(true));
 
-        // Verify genuine analytics & metrics NEVER count practice or demo applications/selections
+        // Verify unified Admin stats combine genuine + demo + practice once each without double-counting,
+        // while keeping underlying practiceApplication flag and recruiter isolation intact
+        long actualAppCount = applicationRepository.count();
+        long actualSelectedCount = applicationRepository.findAll().stream()
+                .filter(a -> "SELECTED".equalsIgnoreCase(a.getStatus()))
+                .count();
+
         AdminDashboardStatsDTO stats = adminService.getDashboardStats();
-        assertEquals(1L, stats.getTotalApplications());
-        assertEquals(0L, stats.getSelectedPlacements());
-        assertEquals(1000L, stats.getDemoApplications());
-        assertEquals(1L, stats.getPracticeApplications());
-        assertEquals(1L, stats.getPracticeSelectedPlacements());
+        assertEquals(551L, stats.getTotalStudents());
+        assertEquals(77L, stats.getTotalRecruiters());
+        assertEquals(76L, stats.getTotalCompanies());
+        assertEquals(181L, stats.getTotalJobs());
+        assertEquals(151L, stats.getActiveJobs());
+        assertEquals(20L, stats.getClosedJobs());
+        assertEquals(10L, stats.getDraftJobs());
+        assertEquals(actualAppCount, stats.getTotalApplications());
+        assertEquals(1002L, stats.getTotalApplications());
+        assertEquals(actualSelectedCount, stats.getSelectedPlacements());
 
-        AdminAnalyticsDTO genuineAnalytics = adminService.getAnalytics(false);
-        assertEquals(1L, genuineAnalytics.getApplicationsByStatus().get("PENDING"));
-        assertNull(genuineAnalytics.getApplicationsByStatus().get("SELECTED"));
-
-        AdminReportDTO genuineReport = adminService.getReport(false);
-        assertEquals(1L, genuineReport.getTotalApplications());
-        assertEquals(0L, genuineReport.getSelectedPlacements());
+        AdminReportDTO report = adminService.getReport();
+        assertEquals(actualAppCount, report.getTotalApplications());
+        assertEquals(actualSelectedCount, report.getSelectedPlacements());
 
         verifyNoInteractions(mailSender);
         verifyNoInteractions(smsService);

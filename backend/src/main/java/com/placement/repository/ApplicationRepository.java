@@ -42,6 +42,41 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
 
     List<Application> findByStudentIdAndJobRecruiterIdOrderByAppliedAtDesc(Long studentId, Long recruiterId);
 
+    @Query("SELECT a.job.id, COUNT(DISTINCT a.id) FROM Application a WHERE a.job IS NOT NULL GROUP BY a.job.id")
+    List<Object[]> countApplicationsPerJob();
+
+    @Query("SELECT a FROM Application a "
+            + "LEFT JOIN FETCH a.student s "
+            + "LEFT JOIN FETCH s.user "
+            + "LEFT JOIN FETCH a.job j "
+            + "LEFT JOIN FETCH j.company")
+    List<Application> findAllWithDetails();
+
+    @Query("SELECT a FROM Application a "
+            + "LEFT JOIN FETCH a.student s "
+            + "LEFT JOIN FETCH s.user "
+            + "LEFT JOIN FETCH a.job j "
+            + "LEFT JOIN FETCH j.company "
+            + "LEFT JOIN FETCH j.recruiter "
+            + "WHERE a.id = :id")
+    Optional<Application> findWithDetailsById(@Param("id") Long id);
+
+    @Query("SELECT a FROM Application a "
+            + "LEFT JOIN FETCH a.student s "
+            + "LEFT JOIN FETCH s.user "
+            + "LEFT JOIN FETCH a.job j "
+            + "LEFT JOIN FETCH j.company "
+            + "WHERE a.job.id = :jobId ORDER BY a.appliedAt DESC, a.id DESC")
+    List<Application> findWithDetailsByJobId(@Param("jobId") Long jobId);
+
+    @Query("SELECT a FROM Application a "
+            + "LEFT JOIN FETCH a.student s "
+            + "LEFT JOIN FETCH s.user u "
+            + "LEFT JOIN FETCH a.job j "
+            + "LEFT JOIN FETCH j.company "
+            + "WHERE u.id = :userId ORDER BY a.appliedAt DESC, a.id DESC")
+    List<Application> findWithDetailsByStudentUserId(@Param("userId") Long userId);
+
     @EntityGraph(attributePaths = {"student", "job"})
     List<Application> findByDemoDataTrueAndDemoBatchId(String demoBatchId);
     List<Application> findByStudentIdIn(Collection<Long> studentIds);

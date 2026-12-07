@@ -39,6 +39,7 @@ public class AdminAnalyticsDTO {
     @AllArgsConstructor
     @Builder
     public static class CompanyJobs {
+        private Long companyId;
         private String companyName;
         private long jobCount;
         private long applicationCount;

@@ -18,18 +18,12 @@ public class AdminDashboardStatsDTO {
     private long totalAdmins;
     private long totalCompanies;
     private long totalJobs;
+    private long activeJobs;
+    private long closedJobs;
+    private long draftJobs;
     private long totalApplications;
+    private long pendingApplications;
+    private long shortlistedApplications;
+    private long rejectedApplications;
     private long selectedPlacements;
-
-    // Explicit demonstration dataset counts separated from genuine platform adoption
-    private long demoStudents;
-    private long demoRecruiters;
-    private long demoCompanies;
-    private long demoJobs;
-    private long demoApplications;
-    private long demoSelectedPlacements;
-
-    // Student-submitted practice applications against fictional demo listings
-    private long practiceApplications;
-    private long practiceSelectedPlacements;
 }

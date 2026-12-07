@@ -314,32 +314,31 @@ class DemoDataSeedIntegrationTest {
                         .header("Authorization", "Bearer " + forgedDemoJwt))
                 .andExpect(status().isUnauthorized());
 
-        // 7. Verify Admin KPIs, Analytics & DTO demo labels keep genuine data separate
+        // 7. Verify unified Admin KPIs, Analytics & Reports combine all records without double counting,
+        // while preserving underlying provenance metadata on entities and repositories
         AdminDashboardStatsDTO stats = adminService.getDashboardStats();
-        assertEquals(1L, stats.getTotalStudents());
-        assertEquals(1L, stats.getTotalRecruiters());
-        assertEquals(1L, stats.getTotalCompanies());
-        assertEquals(1L, stats.getTotalJobs());
-        assertEquals(1L, stats.getTotalApplications());
-        assertEquals(1L, stats.getSelectedPlacements());
+        assertEquals(551L, stats.getTotalStudents());
+        assertEquals(76L, stats.getTotalRecruiters());
+        assertEquals(76L, stats.getTotalCompanies());
+        assertEquals(181L, stats.getTotalJobs());
+        assertEquals(151L, stats.getActiveJobs());
+        assertEquals(20L, stats.getClosedJobs());
+        assertEquals(10L, stats.getDraftJobs());
+        assertEquals(1001L, stats.getTotalApplications());
+        assertTrue(stats.getSelectedPlacements() >= 1L);
 
-        assertEquals(550L, stats.getDemoStudents());
-        assertEquals(75L, stats.getDemoRecruiters());
-        assertEquals(75L, stats.getDemoCompanies());
-        assertEquals(180L, stats.getDemoJobs());
-        assertEquals(1000L, stats.getDemoApplications());
+        AdminAnalyticsDTO unifiedAnalytics = adminService.getAnalytics();
+        assertEquals(10L, unifiedAnalytics.getTopCompanies().size());
 
-        AdminAnalyticsDTO genuineAnalytics = adminService.getAnalytics(false);
-        assertEquals(1L, genuineAnalytics.getTopCompanies().size());
-        AdminAnalyticsDTO combinedAnalytics = adminService.getAnalytics(true);
-        assertEquals(10L, combinedAnalytics.getTopCompanies().size());
-
-        AdminReportDTO genuineReport = adminService.getReport(false);
-        assertEquals(1L, genuineReport.getTotalStudents());
-        assertEquals(1L, genuineReport.getTotalApplications());
-        AdminReportDTO combinedReport = adminService.getReport(true);
-        assertEquals(551L, combinedReport.getTotalStudents());
-        assertEquals(1001L, combinedReport.getTotalApplications());
+        AdminReportDTO unifiedReport = adminService.getReport();
+        assertEquals(551L, unifiedReport.getTotalStudents());
+        assertEquals(76L, unifiedReport.getTotalRecruiters());
+        assertEquals(76L, unifiedReport.getTotalCompanies());
+        assertEquals(181L, unifiedReport.getTotalJobs());
+        assertEquals(151L, unifiedReport.getActiveJobs());
+        assertEquals(20L, unifiedReport.getClosedJobs());
+        assertEquals(10L, unifiedReport.getDraftJobs());
+        assertEquals(1001L, unifiedReport.getTotalApplications());
 
         List<AdminUserDTO> adminUsers = adminService.listUsers();
         assertEquals(625L, adminUsers.stream().filter(AdminUserDTO::isDemoData).count());

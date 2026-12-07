@@ -6,6 +6,7 @@ import com.placement.exception.ResourceNotFoundException;
 import com.placement.repository.ApplicationRepository;
 import com.placement.repository.CompanyRepository;
 import com.placement.repository.JobRepository;
+import com.placement.repository.StudentProfileRepository;
 import com.placement.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,9 @@ class AdminServiceTest {
     private UserRepository userRepository;
 
     @Mock
+    private StudentProfileRepository studentProfileRepository;
+
+    @Mock
     private CompanyRepository companyRepository;
 
     @Mock
@@ -34,6 +38,9 @@ class AdminServiceTest {
 
     @Mock
     private ApplicationRepository applicationRepository;
+
+    @Mock
+    private MapperService mapperService;
 
     @InjectMocks
     private AdminService adminService;
@@ -123,6 +130,26 @@ class AdminServiceTest {
                 () -> adminService.updateUserStatus(userId, false));
 
         assertEquals("Cannot disable the last enabled ADMIN account", ex.getMessage());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void updateUserStatus_whenDemoAccount_throwsIllegalStateAndRefusesActivation() {
+        Long demoUserId = 99L;
+        User demoRecruiter = User.builder()
+                .id(demoUserId)
+                .email("recruiter0001@demo.campusjobs.invalid")
+                .role(User.Role.RECRUITER)
+                .enabled(false)
+                .demoData(true)
+                .build();
+
+        when(userRepository.findById(demoUserId)).thenReturn(Optional.of(demoRecruiter));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> adminService.updateUserStatus(demoUserId, true));
+
+        assertEquals("Protected non-authentication account cannot be modified", ex.getMessage());
         verify(userRepository, never()).save(any(User.class));
     }
 }

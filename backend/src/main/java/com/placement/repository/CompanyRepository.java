@@ -25,6 +25,12 @@ public interface CompanyRepository extends JpaRepository<Company, Long> {
     @Query("select j.company.id, count(j) from Job j where j.company is not null group by j.company.id")
     List<Object[]> countJobsPerCompany();
 
+    @Query("SELECT c FROM Company c LEFT JOIN FETCH c.recruiter")
+    List<Company> findAllWithRecruiter();
+
+    @Query("SELECT c FROM Company c LEFT JOIN FETCH c.recruiter WHERE c.id = :id")
+    Optional<Company> findWithRecruiterById(@Param("id") Long id);
+
     List<Company> findByNameIn(Collection<String> names);
     long countByDemoDataTrue();
 

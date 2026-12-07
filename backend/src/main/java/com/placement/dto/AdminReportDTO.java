@@ -21,6 +21,8 @@ public class AdminReportDTO {
     private long totalCompanies;
     private long totalJobs;
     private long activeJobs;
+    private long closedJobs;
+    private long draftJobs;
     private long totalApplications;
     private long pendingApplications;
     private long shortlistedApplications;
@@ -46,6 +48,7 @@ public class AdminReportDTO {
     @AllArgsConstructor
     @Builder
     public static class CompanyRow {
+        private Long companyId;
         private String companyName;
         private long jobCount;
     }

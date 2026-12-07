@@ -46,6 +46,15 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
     // into memory and filtering in Java). Returns only jobs owned by the given recruiter.
     List<Job> findByRecruiter_Id(Long recruiterId);
 
+    @Query("SELECT j FROM Job j LEFT JOIN FETCH j.company LEFT JOIN FETCH j.recruiter")
+    List<Job> findAllWithRelations();
+
+    @Query("SELECT j FROM Job j LEFT JOIN FETCH j.company LEFT JOIN FETCH j.recruiter WHERE j.id = :id")
+    java.util.Optional<Job> findWithRelationsById(@Param("id") Long id);
+
+    @Query("SELECT j FROM Job j LEFT JOIN FETCH j.company LEFT JOIN FETCH j.recruiter WHERE j.company.id = :companyId ORDER BY j.createdAt DESC, j.id DESC")
+    List<Job> findByCompanyIdWithRelations(@Param("companyId") Long companyId);
+
     @EntityGraph(attributePaths = {"company", "recruiter"})
     List<Job> findByDemoDataTrueAndDemoBatchId(String demoBatchId);
     long countByDemoDataTrue();

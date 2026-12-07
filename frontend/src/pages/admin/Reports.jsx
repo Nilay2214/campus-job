@@ -32,6 +32,7 @@ const escapeCsvCell = (value) => {
 const Reports = () => {
   const navigate = useNavigate();
   const [report, setReport] = useState(null);
+  const [includeDemo, setIncludeDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -46,7 +47,7 @@ const Reports = () => {
     };
   }, []);
 
-  const loadReports = useCallback(async ({ isRefresh = false } = {}) => {
+  const loadReports = useCallback(async ({ isRefresh = false, showDemo = includeDemo } = {}) => {
     const seq = ++seqRef.current;
     if (isRefresh) {
       setRefreshing(true);
@@ -55,7 +56,7 @@ const Reports = () => {
     }
     setError('');
     try {
-      const data = await adminService.getAdminReports();
+      const data = await adminService.getAdminReports({ includeDemo: showDemo });
       if (!mountedRef.current || seqRef.current !== seq) return;
       setReport(data || {});
     } catch (err) {
@@ -68,7 +69,7 @@ const Reports = () => {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [includeDemo]);
 
   useEffect(() => {
     loadReports();
@@ -201,6 +202,23 @@ const Reports = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            aria-pressed={includeDemo}
+            onClick={() => {
+              const next = !includeDemo;
+              setIncludeDemo(next);
+              loadReports({ isRefresh: true, showDemo: next });
+            }}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              includeDemo
+                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC]'
+            }`}
+          >
+            <span>{includeDemo ? 'Showing Genuine + Demo' : 'Genuine Data Only'}</span>
+          </button>
+
           <Button
             variant="outline"
             size="sm"

@@ -129,18 +129,18 @@ const AdminDashboard = () => {
     {
       title: 'Total Students',
       value: stats?.totalStudents ?? 0,
-      hint: 'Registered student accounts',
+      hint: 'Genuine student accounts',
       icon: <GraduationCap className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
-      to: '/admin/users?role=STUDENT',
+      to: '/admin/users?role=STUDENT&origin=GENUINE',
     },
     {
       title: 'Total Recruiters',
       value: stats?.totalRecruiters ?? 0,
-      hint: 'Employer recruiter accounts',
+      hint: 'Genuine employer accounts',
       icon: <UserCheck className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
-      to: '/admin/users?role=RECRUITER',
+      to: '/admin/users?role=RECRUITER&origin=GENUINE',
     },
     {
       title: 'Total Admins',
@@ -153,15 +153,15 @@ const AdminDashboard = () => {
     {
       title: 'Total Companies',
       value: stats?.totalCompanies ?? 0,
-      hint: 'Registered recruiting orgs',
+      hint: 'Genuine recruiting orgs',
       icon: <Building2 className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
-      to: '/admin/companies',
+      to: '/admin/companies?origin=GENUINE',
     },
     {
       title: 'Total Jobs',
       value: stats?.totalJobs ?? 0,
-      hint: 'All campus job postings',
+      hint: 'Genuine campus job postings',
       icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
       to: '/admin/reports',
@@ -169,7 +169,7 @@ const AdminDashboard = () => {
     {
       title: 'Applications',
       value: stats?.totalApplications ?? 0,
-      hint: 'Submitted student applications',
+      hint: 'Genuine student applications',
       icon: <FileText className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
       to: '/admin/analytics',
@@ -177,9 +177,42 @@ const AdminDashboard = () => {
     {
       title: 'Selected Placements',
       value: stats?.selectedPlacements ?? 0,
-      hint: 'Confirmed student selections',
+      hint: 'Genuine confirmed selections',
       icon: <Award className="h-5 w-5" aria-hidden="true" />,
       iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
+      to: '/admin/reports',
+    },
+  ];
+
+  const demoMetrics = [
+    {
+      label: 'Demo Students',
+      value: stats?.demoStudents ?? 0,
+      to: '/admin/users?role=STUDENT&origin=DEMO',
+    },
+    {
+      label: 'Demo Recruiters',
+      value: stats?.demoRecruiters ?? 0,
+      to: '/admin/users?role=RECRUITER&origin=DEMO',
+    },
+    {
+      label: 'Demo Companies',
+      value: stats?.demoCompanies ?? 0,
+      to: '/admin/companies?origin=DEMO',
+    },
+    {
+      label: 'Demo Jobs',
+      value: stats?.demoJobs ?? 0,
+      to: '/jobs',
+    },
+    {
+      label: 'Demo Applications',
+      value: stats?.demoApplications ?? 0,
+      to: '/admin/analytics',
+    },
+    {
+      label: 'Demo Selected',
+      value: stats?.demoSelectedPlacements ?? 0,
       to: '/admin/reports',
     },
   ];
@@ -278,6 +311,31 @@ const AdminDashboard = () => {
         ))}
       </section>
 
+      {/* Isolated Demo Showcase Dataset Summary */}
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-[#0F172A]">Demonstration Dataset Breakdown</h2>
+            <Badge variant="neutral">Synthetic / Non-Auth</Badge>
+          </div>
+          <span className="text-xs text-[#64748B]">
+            Excluded from genuine platform adoption KPIs
+          </span>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {demoMetrics.map((m) => (
+            <Link
+              key={m.label}
+              to={m.to}
+              className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 transition-colors hover:border-[#CBD5E1] hover:bg-white"
+            >
+              <p className="text-xs font-medium text-[#64748B]">{m.label}</p>
+              <p className="mt-1 text-xl font-bold tabular-nums text-[#0F172A]">{m.value}</p>
+            </Link>
+          ))}
+        </div>
+      </Card>
+
       {/* Recent Activity + Management Shortcuts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Card className="min-w-0 p-5 sm:p-6 lg:col-span-7">
@@ -318,6 +376,7 @@ const AdminDashboard = () => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={getAuditActionVariant(log.action)}>{log.action}</Badge>
+                      {log.demoData ? <Badge variant="neutral">Demo</Badge> : null}
                       <span className="truncate text-sm font-medium text-[#0F172A]">
                         {log.actor || '—'}
                       </span>

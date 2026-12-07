@@ -17,9 +17,21 @@ import {
   getSafeExternalUrl,
 } from '../../utils/adminDashboardUtils';
 
+const VALID_ORIGINS = ['GENUINE', 'DEMO'];
+const ORIGIN_OPTIONS = [
+  { value: '', label: 'All Origins' },
+  { value: 'GENUINE', label: 'Genuine Companies' },
+  { value: 'DEMO', label: 'Demo Companies' },
+];
+
 const ManageCompanies = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSearch = searchParams.get('search') ?? '';
+
+  const originFilter = useMemo(() => {
+    const raw = String(searchParams.get('origin') ?? '').trim().toUpperCase();
+    return VALID_ORIGINS.includes(raw) ? raw : '';
+  }, [searchParams]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -66,17 +78,37 @@ const ManageCompanies = () => {
     load();
   }, [load]);
 
+  const updateOriginFilter = useCallback(
+    (nextOrigin) => {
+      const normalized = String(nextOrigin ?? '').trim().toUpperCase();
+      const next = new URLSearchParams(searchParams);
+      if (VALID_ORIGINS.includes(normalized)) {
+        next.set('origin', normalized);
+      } else {
+        next.delete('origin');
+      }
+      setSearchParams(next, { replace: true });
+      setPage(0);
+    },
+    [searchParams, setSearchParams]
+  );
+
   const filteredAndSorted = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = !q
-      ? companies
-      : companies.filter(
-          (c) =>
-            String(c.name ?? '').toLowerCase().includes(q) ||
-            String(c.industry ?? '').toLowerCase().includes(q) ||
-            String(c.location ?? '').toLowerCase().includes(q) ||
-            String(c.recruiterEmail ?? '').toLowerCase().includes(q)
-        );
+    const list = companies.filter((c) => {
+      const matchesOrigin =
+        !originFilter ||
+        (originFilter === 'DEMO' && Boolean(c.demoData)) ||
+        (originFilter === 'GENUINE' && !c.demoData);
+      if (!matchesOrigin) return false;
+      if (!q) return true;
+      return (
+        String(c.name ?? '').toLowerCase().includes(q) ||
+        String(c.industry ?? '').toLowerCase().includes(q) ||
+        String(c.location ?? '').toLowerCase().includes(q) ||
+        String(c.recruiterEmail ?? '').toLowerCase().includes(q)
+      );
+    });
 
     const sorted = [...list];
     sorted.sort((a, b) => {
@@ -87,7 +119,7 @@ const ManageCompanies = () => {
       return tb - ta;
     });
     return sorted;
-  }, [companies, search, sortBy]);
+  }, [companies, search, sortBy, originFilter]);
 
   const totalElements = filteredAndSorted.length;
   const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
@@ -183,6 +215,28 @@ const ManageCompanies = () => {
             </Select>
           </div>
         </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-4">
+          <span className="text-xs font-medium text-[#64748B]">Origin:</span>
+          {ORIGIN_OPTIONS.map((o) => {
+            const active = originFilter === o.value;
+            return (
+              <button
+                key={o.value || 'ALL_COMPANY_ORIGINS'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => updateOriginFilter(o.value)}
+                className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                    : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                }`}
+              >
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
       </Card>
 
       {/* Companies Table / Cards */}
@@ -223,7 +277,15 @@ const ManageCompanies = () => {
                     const safeWebsite = getSafeExternalUrl(c.website);
                     return (
                       <tr key={c.id} className="hover:bg-[#F8FAFC]">
-                        <td className="px-5 py-4 font-semibold text-[#0F172A]">{c.name}</td>
+                        <td className="px-5 py-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-[#0F172A]">{c.name}</span>
+                            {c.demoData ? <Badge variant="neutral">Demo</Badge> : null}
+                          </div>
+                          {c.companySize ? (
+                            <p className="mt-0.5 text-xs text-[#64748B]">{c.companySize}</p>
+                          ) : null}
+                        </td>
                         <td className="px-4 py-4 text-xs text-[#64748B]">{c.industry || '—'}</td>
                         <td className="px-4 py-4 text-xs text-[#0F172A]">{c.location || '—'}</td>
                         <td className="px-4 py-4 text-xs">
@@ -267,7 +329,10 @@ const ManageCompanies = () => {
                 <Card key={c.id} className="p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h2 className="truncate text-base font-semibold text-[#0F172A]">{c.name}</h2>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h2 className="truncate text-base font-semibold text-[#0F172A]">{c.name}</h2>
+                        {c.demoData ? <Badge variant="neutral">Demo</Badge> : null}
+                      </div>
                       <p className="mt-0.5 truncate text-xs text-[#64748B]">
                         {c.industry || 'Industry not specified'}
                       </p>

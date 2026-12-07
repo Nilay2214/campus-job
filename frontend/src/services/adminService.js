@@ -33,13 +33,24 @@ export const updateUserStatus = async (id, enabled) => {
   return res.data;
 };
 
-export const getAdminAnalytics = async () => {
-  const res = await api.get('/api/admin/analytics');
+export const getAdminAnalytics = async ({ includeDemo = false } = {}) => {
+  const res = await api.get('/api/admin/analytics', {
+    params: includeDemo ? { includeDemo: true } : undefined,
+  });
   return res.data;
 };
 
-export const getAdminReports = async () => {
-  const res = await api.get('/api/admin/reports');
+export const getAdminReports = async ({ includeDemo = false } = {}) => {
+  const res = await api.get('/api/admin/reports', {
+    params: includeDemo ? { includeDemo: true } : undefined,
+  });
+  return res.data;
+};
+
+export const getDemoSeedDryRun = async (batchId) => {
+  const res = await api.get('/api/admin/demo-seed/dry-run', {
+    params: batchId ? { batchId } : undefined,
+  });
   return res.data;
 };
 
@@ -55,6 +66,7 @@ const adminService = {
   getAdminAnalytics,
   getAdminReports,
   getAdminAuditLogs,
+  getDemoSeedDryRun,
   updateUserStatus,
 };
 

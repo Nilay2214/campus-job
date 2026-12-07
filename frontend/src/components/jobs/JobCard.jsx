@@ -76,8 +76,11 @@ const JobCard = ({
         </header>
 
         {/* Badges */}
-        {(job?.employmentType || job?.workMode || job?.experience) ? (
+        {(job?.employmentType || job?.workMode || job?.experience || job?.demoData || job?.company?.demoData) ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
+            {(job?.demoData || job?.company?.demoData) ? (
+              <Badge variant="neutral">Demo</Badge>
+            ) : null}
             {job?.employmentType ? (
               <Badge variant="information">{job.employmentType}</Badge>
             ) : null}

@@ -84,6 +84,7 @@ const LightTooltip = ({ active, payload, label }) => {
 const PlacementAnalytics = () => {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
+  const [includeDemo, setIncludeDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -98,7 +99,7 @@ const PlacementAnalytics = () => {
     };
   }, []);
 
-  const loadAnalytics = useCallback(async ({ isRefresh = false } = {}) => {
+  const loadAnalytics = useCallback(async ({ isRefresh = false, showDemo = includeDemo } = {}) => {
     const seq = ++seqRef.current;
     if (isRefresh) {
       setRefreshing(true);
@@ -107,7 +108,7 @@ const PlacementAnalytics = () => {
     }
     setError('');
     try {
-      const res = await adminService.getAdminAnalytics();
+      const res = await adminService.getAdminAnalytics({ includeDemo: showDemo });
       if (!mountedRef.current || seqRef.current !== seq) return;
       setData(res || {});
     } catch (err) {
@@ -120,7 +121,7 @@ const PlacementAnalytics = () => {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [includeDemo]);
 
   useEffect(() => {
     loadAnalytics();
@@ -271,15 +272,34 @@ const PlacementAnalytics = () => {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          loading={refreshing}
-          onClick={() => loadAnalytics({ isRefresh: true })}
-        >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          <span>Refresh</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            aria-pressed={includeDemo}
+            onClick={() => {
+              const next = !includeDemo;
+              setIncludeDemo(next);
+              loadAnalytics({ isRefresh: true, showDemo: next });
+            }}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              includeDemo
+                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC]'
+            }`}
+          >
+            <span>{includeDemo ? 'Showing Genuine + Demo' : 'Genuine Data Only'}</span>
+          </button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            loading={refreshing}
+            onClick={() => loadAnalytics({ isRefresh: true })}
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+        </div>
       </header>
 
       {error ? (

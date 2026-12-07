@@ -217,6 +217,9 @@ const JobDetails = () => {
                   </h1>
 
                   <div className="mt-3 flex flex-wrap gap-2">
+                    {(job?.demoData || job?.company?.demoData) ? (
+                      <Badge variant="neutral">Demo Listing</Badge>
+                    ) : null}
                     {job?.employmentType ? (
                       <Badge variant="information">{job.employmentType}</Badge>
                     ) : null}
@@ -297,9 +300,13 @@ const JobDetails = () => {
               <Card className="p-5 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-semibold text-[#0F172A]">About {companyName}</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-[#0F172A]">About {companyName}</h2>
+                      {job.company.demoData ? <Badge variant="neutral">Demo Company</Badge> : null}
+                    </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#64748B]">
                       {job.company.industry ? <span>{job.company.industry}</span> : null}
+                      {job.company.companySize ? <span>{job.company.companySize}</span> : null}
                       {job.company.location ? (
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3.5 w-3.5" aria-hidden="true" />

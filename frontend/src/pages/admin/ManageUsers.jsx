@@ -21,6 +21,12 @@ import {
 const ROLE_OPTIONS = ['', 'STUDENT', 'RECRUITER', 'ADMIN'];
 const VALID_ROLES = ['STUDENT', 'RECRUITER', 'ADMIN'];
 const VALID_STATUSES = ['ACTIVE', 'DISABLED'];
+const ORIGIN_OPTIONS = [
+  { value: '', label: 'All Origins' },
+  { value: 'GENUINE', label: 'Genuine Users' },
+  { value: 'DEMO', label: 'Demo Accounts' },
+];
+const VALID_ORIGINS = ['GENUINE', 'DEMO'];
 
 const ManageUsers = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -44,12 +50,17 @@ const ManageUsers = () => {
     return VALID_STATUSES.includes(raw) ? raw : '';
   }, [searchParams]);
 
+  const originFilter = useMemo(() => {
+    const raw = String(searchParams.get('origin') ?? '').trim().toUpperCase();
+    return VALID_ORIGINS.includes(raw) ? raw : '';
+  }, [searchParams]);
+
   useEffect(() => {
     setPage(0);
-  }, [roleFilter, statusFilter]);
+  }, [roleFilter, statusFilter, originFilter]);
 
   const updateUserFilters = useCallback(
-    ({ role, status }) => {
+    ({ role, status, origin }) => {
       const next = new URLSearchParams(searchParams);
       if (role !== undefined) {
         const normalizedRole = String(role ?? '').trim().toUpperCase();
@@ -65,6 +76,14 @@ const ManageUsers = () => {
           next.set('status', normalizedStatus);
         } else {
           next.delete('status');
+        }
+      }
+      if (origin !== undefined) {
+        const normalizedOrigin = String(origin ?? '').trim().toUpperCase();
+        if (VALID_ORIGINS.includes(normalizedOrigin)) {
+          next.set('origin', normalizedOrigin);
+        } else {
+          next.delete('origin');
         }
       }
       setSearchParams(next);
@@ -125,11 +144,16 @@ const ManageUsers = () => {
         !statusFilter ||
         (statusFilter === 'ACTIVE' && Boolean(u.enabled)) ||
         (statusFilter === 'DISABLED' && !u.enabled);
+      const matchesOrigin =
+        !originFilter ||
+        (originFilter === 'DEMO' && Boolean(u.demoData)) ||
+        (originFilter === 'GENUINE' && !u.demoData);
       const matchesSearch =
         !q ||
         String(u.email ?? '').toLowerCase().includes(q) ||
+        String(u.fullName ?? '').toLowerCase().includes(q) ||
         String(u.id ?? '').includes(q);
-      return matchesRole && matchesStatus && matchesSearch;
+      return matchesRole && matchesStatus && matchesOrigin && matchesSearch;
     });
 
     const sorted = [...list];
@@ -146,7 +170,7 @@ const ManageUsers = () => {
       return Number(b.id ?? 0) - Number(a.id ?? 0);
     });
     return sorted;
-  }, [users, search, roleFilter, statusFilter, sortBy]);
+  }, [users, search, roleFilter, statusFilter, originFilter, sortBy]);
 
   const totalElements = filteredAndSorted.length;
   const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
@@ -283,26 +307,50 @@ const ManageUsers = () => {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-4">
-          <span className="text-xs font-medium text-[#64748B]">Role:</span>
-          {ROLE_OPTIONS.map((r) => {
-            const active = roleFilter === r;
-            return (
-              <button
-                key={r || 'ALL'}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updateUserFilters({ role: r })}
-                className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                    : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
-                }`}
-              >
-                {r || 'ALL'}
-              </button>
-            );
-          })}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[#64748B]">Role:</span>
+            {ROLE_OPTIONS.map((r) => {
+              const active = roleFilter === r;
+              return (
+                <button
+                  key={r || 'ALL'}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => updateUserFilters({ role: r })}
+                  className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                      : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {r || 'ALL'}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[#64748B]">Origin:</span>
+            {ORIGIN_OPTIONS.map((o) => {
+              const active = originFilter === o.value;
+              return (
+                <button
+                  key={o.value || 'ALL_ORIGINS'}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => updateUserFilters({ origin: o.value })}
+                  className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                      : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {o.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </Card>
 
@@ -312,10 +360,10 @@ const ManageUsers = () => {
           icon={UserX}
           title="No users found"
           description="No registered users match your current search or filter selection."
-          actionLabel={search || roleFilter || statusFilter ? 'Clear Filters' : undefined}
+          actionLabel={search || roleFilter || statusFilter || originFilter ? 'Clear Filters' : undefined}
           onAction={() => {
             setSearch('');
-            updateUserFilters({ role: '', status: '' });
+            updateUserFilters({ role: '', status: '', origin: '' });
           }}
         />
       ) : (
@@ -341,13 +389,21 @@ const ManageUsers = () => {
                     return (
                       <tr key={u.id} className="hover:bg-[#F8FAFC]">
                         <td className="px-5 py-4 text-xs font-medium text-[#64748B]">#{u.id}</td>
-                        <td className="px-4 py-4 font-medium text-[#0F172A]">{u.email}</td>
+                        <td className="px-4 py-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-[#0F172A]">{u.email}</span>
+                            {u.demoData ? <Badge variant="neutral">Demo</Badge> : null}
+                          </div>
+                          {u.fullName ? (
+                            <p className="mt-0.5 text-xs text-[#64748B]">{u.fullName}</p>
+                          ) : null}
+                        </td>
                         <td className="px-4 py-4">
                           <Badge variant={getRoleBadgeVariant(u.role)}>{u.role}</Badge>
                         </td>
                         <td className="px-4 py-4">
-                          <Badge variant={u.enabled ? 'success' : 'danger'}>
-                            {u.enabled ? 'Active' : 'Disabled'}
+                          <Badge variant={u.demoData ? 'neutral' : u.enabled ? 'success' : 'danger'}>
+                            {u.demoData ? 'Demo (Locked)' : u.enabled ? 'Active' : 'Disabled'}
                           </Badge>
                         </td>
                         <td className="whitespace-nowrap px-4 py-4 text-xs text-[#64748B]">
@@ -358,16 +414,18 @@ const ManageUsers = () => {
                             variant={u.enabled ? 'danger' : 'primary'}
                             size="sm"
                             onClick={() => confirmToggle(u, !u.enabled)}
-                            disabled={isProtectedAdmin}
+                            disabled={isProtectedAdmin || Boolean(u.demoData)}
                             title={
-                              isProtectedAdmin
+                              u.demoData
+                                ? 'Demo accounts cannot authenticate'
+                                : isProtectedAdmin
                                 ? 'Cannot disable the last/active ADMIN account'
                                 : u.enabled
                                 ? 'Disable this user'
                                 : 'Enable this user'
                             }
                           >
-                            {u.enabled ? 'Disable' : 'Enable'}
+                            {u.demoData ? 'Locked' : u.enabled ? 'Disable' : 'Enable'}
                           </Button>
                         </td>
                       </tr>
@@ -387,13 +445,19 @@ const ManageUsers = () => {
                 <Card key={u.id} className="p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-[#64748B]">ID #{u.id}</p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-medium text-[#64748B]">ID #{u.id}</p>
+                        {u.demoData ? <Badge variant="neutral">Demo</Badge> : null}
+                      </div>
                       <p className="mt-0.5 truncate text-sm font-semibold text-[#0F172A]">
                         {u.email}
                       </p>
+                      {u.fullName ? (
+                        <p className="truncate text-xs text-[#64748B]">{u.fullName}</p>
+                      ) : null}
                     </div>
-                    <Badge variant={u.enabled ? 'success' : 'danger'} className="shrink-0">
-                      {u.enabled ? 'Active' : 'Disabled'}
+                    <Badge variant={u.demoData ? 'neutral' : u.enabled ? 'success' : 'danger'} className="shrink-0">
+                      {u.demoData ? 'Demo (Locked)' : u.enabled ? 'Active' : 'Disabled'}
                     </Badge>
                   </div>
 
@@ -407,9 +471,9 @@ const ManageUsers = () => {
                       variant={u.enabled ? 'danger' : 'primary'}
                       size="sm"
                       onClick={() => confirmToggle(u, !u.enabled)}
-                      disabled={isProtectedAdmin}
+                      disabled={isProtectedAdmin || Boolean(u.demoData)}
                     >
-                      {u.enabled ? 'Disable' : 'Enable'}
+                      {u.demoData ? 'Locked' : u.enabled ? 'Disable' : 'Enable'}
                     </Button>
                   </div>
                 </Card>

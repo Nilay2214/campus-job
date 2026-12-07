@@ -70,6 +70,9 @@ const AdminDashboard = () => {
   const [error, setError] = useState('');
   const [stats, setStats] = useState(null);
   const [recentLogs, setRecentLogs] = useState([]);
+  const [seedSummary, setSeedSummary] = useState(null);
+  const [seedError, setSeedError] = useState('');
+  const [seedBusy, setSeedBusy] = useState('');
 
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
@@ -116,6 +119,37 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  const handleDemoDryRun = useCallback(async () => {
+    setSeedBusy('dry-run');
+    setSeedError('');
+    try {
+      const summary = await adminService.getDemoSeedDryRun('indian-campus-demo-v1');
+      if (!mountedRef.current) return;
+      setSeedSummary(summary);
+    } catch (e) {
+      if (!mountedRef.current || e?.status === 401) return;
+      setSeedError(extractSectionError(e, 'Dry-run request failed'));
+    } finally {
+      if (mountedRef.current) setSeedBusy('');
+    }
+  }, []);
+
+  const handleDemoExecute = useCallback(async () => {
+    setSeedBusy('execute');
+    setSeedError('');
+    try {
+      const summary = await adminService.executeDemoSeed('indian-campus-demo-v1');
+      if (!mountedRef.current) return;
+      setSeedSummary(summary);
+      await load();
+    } catch (e) {
+      if (!mountedRef.current || e?.status === 401) return;
+      setSeedError(extractSectionError(e, 'Demo seed execution failed'));
+    } finally {
+      if (mountedRef.current) setSeedBusy('');
+    }
   }, [load]);
 
   const greeting = useMemo(() => getGreetingByHour(), []);
@@ -313,15 +347,61 @@ const AdminDashboard = () => {
 
       {/* Isolated Demo Showcase Dataset Summary */}
       <Card className="p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-[#0F172A]">Demonstration Dataset Breakdown</h2>
             <Badge variant="neutral">Synthetic / Non-Auth</Badge>
           </div>
-          <span className="text-xs text-[#64748B]">
-            Excluded from genuine platform adoption KPIs
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={seedBusy === 'dry-run'}
+              disabled={Boolean(seedBusy)}
+              onClick={handleDemoDryRun}
+            >
+              Preview Dry-Run
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={seedBusy === 'execute'}
+              disabled={Boolean(seedBusy)}
+              onClick={handleDemoExecute}
+            >
+              Execute Demo Seed
+            </Button>
+          </div>
         </div>
+        <p className="mt-1 text-xs text-[#64748B]">
+          Excluded from genuine platform adoption KPIs. Mutation requires server feature flag authorization.
+        </p>
+
+        {seedError ? (
+          <div id="demo-seed-error" className="mt-3 rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+            {seedError}
+          </div>
+        ) : null}
+
+        {seedSummary ? (
+          <div id="demo-seed-summary" className="mt-3 rounded-[10px] border border-blue-200 bg-[#EFF6FF] p-3.5 text-xs text-[#0F172A]">
+            <p className="font-semibold">
+              {seedSummary.dryRun ? 'Dry-Run Plan' : 'Seed Result'} · Batch: {seedSummary.batchId}
+            </p>
+            <p className="mt-1 text-[#475569]">{seedSummary.message}</p>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-6">
+              <span>Students: <strong>{seedSummary.studentsInserted}</strong></span>
+              <span>Recruiters: <strong>{seedSummary.recruitersInserted}</strong></span>
+              <span>Companies: <strong>{seedSummary.companiesInserted}</strong></span>
+              <span>Jobs: <strong>{seedSummary.jobsInserted}</strong></span>
+              <span>Apps: <strong>{seedSummary.applicationsInserted}</strong></span>
+              <span>Genuine Users: <strong>{seedSummary.genuineUsersCount}</strong></span>
+            </div>
+          </div>
+        ) : null}
+
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {demoMetrics.map((m) => (
             <Link

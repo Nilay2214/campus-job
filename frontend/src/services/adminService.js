@@ -54,6 +54,13 @@ export const getDemoSeedDryRun = async (batchId) => {
   return res.data;
 };
 
+export const executeDemoSeed = async (batchId) => {
+  const res = await api.post('/api/admin/demo-seed/execute', null, {
+    params: batchId ? { batchId } : undefined,
+  });
+  return res.data;
+};
+
 export const getAdminAuditLogs = async () => {
   const res = await api.get('/api/admin/audit-logs');
   return res.data;
@@ -67,6 +74,7 @@ const adminService = {
   getAdminReports,
   getAdminAuditLogs,
   getDemoSeedDryRun,
+  executeDemoSeed,
   updateUserStatus,
 };
 

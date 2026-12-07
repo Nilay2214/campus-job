@@ -142,7 +142,8 @@ public class RecruiterApplicationService {
         Application application = applicationRepository.findById(applicationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + applicationId));
 
-        if (application.getJob() == null || !ownedJobIds.contains(application.getJob().getId())) {
+        if (application.getJob() == null || !ownedJobIds.contains(application.getJob().getId())
+                || application.isPracticeApplication() || application.isDemoData()) {
             throw new ResourceNotFoundException("Application not found or not for a job you own");
         }
 

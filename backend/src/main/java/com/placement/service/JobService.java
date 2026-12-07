@@ -43,11 +43,14 @@ public class JobService {
             throw new IllegalArgumentException("pageSize must be between 1 and 100");
         }
         String sortBy = criteria.getSortBy() != null ? criteria.getSortBy() : "createdAt";
-        Sort.Direction direction = "desc".equalsIgnoreCase(criteria.getSortDirection()) 
-            ? Sort.Direction.DESC 
+        Sort.Direction direction = "desc".equalsIgnoreCase(criteria.getSortDirection())
+            ? Sort.Direction.DESC
             : Sort.Direction.ASC;
+        Sort sort = "id".equalsIgnoreCase(sortBy)
+            ? Sort.by(direction, "id")
+            : Sort.by(direction, sortBy).and(Sort.by(Sort.Direction.DESC, "id"));
 
-        Pageable pageable = PageRequest.of(pageNumber, pageSize, Sort.by(direction, sortBy));
+        Pageable pageable = PageRequest.of(pageNumber, pageSize, sort);
 
         Page<Job> jobPage = jobRepository.findAll(
             JobSpecification.getJobsByCriteria(criteria),

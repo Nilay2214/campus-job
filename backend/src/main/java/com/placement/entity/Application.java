@@ -43,6 +43,10 @@ public class Application {
     @Builder.Default
     private boolean demoData = false;
 
+    @Column(name = "is_practice_application", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean practiceApplication = false;
+
     @Column(name = "demo_batch_id", length = 64)
     private String demoBatchId;
 

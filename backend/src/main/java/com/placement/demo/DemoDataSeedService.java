@@ -717,8 +717,8 @@ public class DemoDataSeedService {
 
     private void insertApplicationsBulk(List<PendingApplicationRow> rows) {
         insertMultiRowChunks(
-                "INSERT INTO applications (student_id, job_id, status, applied_at, is_demo_data, demo_batch_id) VALUES ",
-                "(?, ?, ?, ?, true, ?)",
+                "INSERT INTO applications (student_id, job_id, status, applied_at, is_demo_data, is_practice_application, demo_batch_id) VALUES ",
+                "(?, ?, ?, ?, true, false, ?)",
                 rows,
                 (row, args) -> {
                     args.add(row.studentId());

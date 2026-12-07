@@ -83,11 +83,16 @@ public class ApplicationService {
             throw new IllegalArgumentException("Application already exists for this job");
         }
 
+        boolean isPracticeJob = job.isDemoData()
+                || (job.getCompany() != null && job.getCompany().isDemoData());
+
 Application application = Application.builder()
                 .student(student)
                 .job(job)
                 .status("PENDING")
                 .appliedAt(LocalDateTime.now())
+                .demoData(isPracticeJob)
+                .practiceApplication(isPracticeJob)
                 .build();
 
         try {

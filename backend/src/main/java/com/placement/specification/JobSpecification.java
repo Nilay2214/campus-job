@@ -1,7 +1,10 @@
 package com.placement.specification;
 
 import com.placement.dto.JobSearchCriteria;
+import com.placement.entity.Company;
 import com.placement.entity.Job;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 import java.time.LocalDateTime;
@@ -14,11 +17,16 @@ public class JobSpecification {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            // Title search
-            if (criteria.getTitle() != null && !criteria.getTitle().isEmpty()) {
-                predicates.add(criteriaBuilder.like(
-                    criteriaBuilder.lower(root.get("title")),
-                    "%" + criteria.getTitle().toLowerCase() + "%"
+            // Keyword search across title, description, location, company name, and required skills
+            if (criteria.getTitle() != null && !criteria.getTitle().isBlank()) {
+                String pattern = "%" + criteria.getTitle().trim().toLowerCase() + "%";
+                Join<Job, Company> companyJoin = root.join("company", JoinType.LEFT);
+                predicates.add(criteriaBuilder.or(
+                    criteriaBuilder.like(criteriaBuilder.lower(root.get("title")), pattern),
+                    criteriaBuilder.like(criteriaBuilder.lower(root.get("description")), pattern),
+                    criteriaBuilder.like(criteriaBuilder.lower(root.get("location")), pattern),
+                    criteriaBuilder.like(criteriaBuilder.lower(root.get("requiredSkills")), pattern),
+                    criteriaBuilder.like(criteriaBuilder.lower(companyJoin.get("name")), pattern)
                 ));
             }
 

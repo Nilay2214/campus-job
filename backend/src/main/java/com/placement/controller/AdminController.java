@@ -6,6 +6,8 @@ import com.placement.dto.AdminCompanyDTO;
 import com.placement.dto.AdminDashboardStatsDTO;
 import com.placement.dto.AdminReportDTO;
 import com.placement.dto.AdminUserDTO;
+import com.placement.dto.ApplicationDTO;
+import com.placement.dto.ApplicationStatusRequest;
 import com.placement.dto.UserStatusRequest;
 import com.placement.service.AdminService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -86,5 +88,14 @@ public class AdminController {
             description = "Returns a lightweight audit trail derived from sourcing entities.")
     public ResponseEntity<List<AdminAuditLogDTO>> getAuditLogs() {
         return ResponseEntity.ok(adminService.getAuditLogs());
+    }
+
+    @PatchMapping("/practice-applications/{applicationId}/status")
+    @Operation(summary = "Simulate status update for a practice application",
+            description = "ADMIN-only. Updates status ONLY for practice applications without affecting genuine recruiter metrics or sending notifications.")
+    public ResponseEntity<ApplicationDTO> updatePracticeApplicationStatus(
+            @PathVariable Long applicationId,
+            @Valid @RequestBody ApplicationStatusRequest request) {
+        return ResponseEntity.ok(adminService.updatePracticeApplicationStatus(applicationId, request.getStatus()));
     }
 }

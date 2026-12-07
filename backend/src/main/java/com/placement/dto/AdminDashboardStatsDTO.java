@@ -28,4 +28,8 @@ public class AdminDashboardStatsDTO {
     private long demoJobs;
     private long demoApplications;
     private long demoSelectedPlacements;
+
+    // Student-submitted practice applications against fictional demo listings
+    private long practiceApplications;
+    private long practiceSelectedPlacements;
 }

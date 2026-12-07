@@ -148,10 +148,15 @@ if (recruiter != null) {
         Company company = job != null ? job.getCompany() : null;
         User studentUser = student != null ? student.getUser() : null;
 
+        boolean isPractice = application.isPracticeApplication()
+            || (job != null && job.isDemoData())
+            || (company != null && company.isDemoData());
+
         return ApplicationDTO.builder()
             .id(application.getId())
             .status(application.getStatus())
             .demoData(application.isDemoData())
+            .practiceApplication(isPractice)
             .appliedAt(application.getAppliedAt())
             // Job snapshot
             .jobId(job != null ? job.getId() : null)

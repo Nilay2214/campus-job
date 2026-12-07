@@ -6,6 +6,7 @@ import com.placement.dto.AdminCompanyDTO;
 import com.placement.dto.AdminDashboardStatsDTO;
 import com.placement.dto.AdminReportDTO;
 import com.placement.dto.AdminUserDTO;
+import com.placement.dto.ApplicationDTO;
 import com.placement.entity.Application;
 import com.placement.entity.Company;
 import com.placement.entity.Job;
@@ -41,6 +42,7 @@ public class AdminService {
     private final CompanyRepository companyRepository;
     private final JobRepository jobRepository;
     private final ApplicationRepository applicationRepository;
+    private final MapperService mapperService;
 
     public AdminDashboardStatsDTO getDashboardStats() {
         List<User> users = userRepository.findAll();
@@ -53,18 +55,22 @@ public class AdminService {
         long genuineAdmins = users.stream().filter(u -> !u.isDemoData() && u.getRole() == User.Role.ADMIN).count();
         long genuineCompanies = companiesList.stream().filter(c -> !c.isDemoData()).count();
         long genuineJobs = jobsList.stream().filter(j -> !j.isDemoData()).count();
-        long genuineApps = apps.stream().filter(a -> !a.isDemoData()).count();
+        long genuineApps = apps.stream().filter(a -> !a.isDemoData() && !a.isPracticeApplication()).count();
         long genuineSelected = apps.stream()
-                .filter(a -> !a.isDemoData() && "SELECTED".equalsIgnoreCase(a.getStatus()))
+                .filter(a -> !a.isDemoData() && !a.isPracticeApplication() && "SELECTED".equalsIgnoreCase(a.getStatus()))
                 .count();
 
         long demoStudents = users.stream().filter(u -> u.isDemoData() && u.getRole() == User.Role.STUDENT).count();
         long demoRecruiters = users.stream().filter(u -> u.isDemoData() && u.getRole() == User.Role.RECRUITER).count();
         long demoCompanies = companiesList.stream().filter(Company::isDemoData).count();
         long demoJobs = jobsList.stream().filter(Job::isDemoData).count();
-        long demoApps = apps.stream().filter(Application::isDemoData).count();
+        long demoApps = apps.stream().filter(a -> a.isDemoData() && !a.isPracticeApplication()).count();
         long demoSelected = apps.stream()
-                .filter(a -> a.isDemoData() && "SELECTED".equalsIgnoreCase(a.getStatus()))
+                .filter(a -> a.isDemoData() && !a.isPracticeApplication() && "SELECTED".equalsIgnoreCase(a.getStatus()))
+                .count();
+        long practiceApps = apps.stream().filter(Application::isPracticeApplication).count();
+        long practiceSelected = apps.stream()
+                .filter(a -> a.isPracticeApplication() && "SELECTED".equalsIgnoreCase(a.getStatus()))
                 .count();
 
         return AdminDashboardStatsDTO.builder()
@@ -81,6 +87,8 @@ public class AdminService {
                 .demoJobs(demoJobs)
                 .demoApplications(demoApps)
                 .demoSelectedPlacements(demoSelected)
+                .practiceApplications(practiceApps)
+                .practiceSelectedPlacements(practiceSelected)
                 .build();
     }
 
@@ -180,7 +188,7 @@ public List<AdminCompanyDTO> listCompanies() {
 
     public AdminAnalyticsDTO getAnalytics(boolean includeDemo) {
         List<Application> apps = applicationRepository.findAll().stream()
-                .filter(a -> includeDemo || !a.isDemoData())
+                .filter(a -> includeDemo || (!a.isDemoData() && !a.isPracticeApplication()))
                 .collect(Collectors.toList());
         List<Job> jobs = jobRepository.findAll().stream()
                 .filter(j -> includeDemo || !j.isDemoData())
@@ -247,7 +255,7 @@ public List<AdminCompanyDTO> listCompanies() {
                 .filter(j -> includeDemo || !j.isDemoData())
                 .collect(Collectors.toList());
         List<Application> apps = applicationRepository.findAll().stream()
-                .filter(a -> includeDemo || !a.isDemoData())
+                .filter(a -> includeDemo || (!a.isDemoData() && !a.isPracticeApplication()))
                 .collect(Collectors.toList());
         List<Company> companies = companyRepository.findAll().stream()
                 .filter(c -> includeDemo || !c.isDemoData())
@@ -327,13 +335,43 @@ public List<AdminCompanyDTO> listCompanies() {
                 .actor(a.getStudent() != null && a.getStudent().getUser() != null
                         ? a.getStudent().getUser().getEmail() : "student")
                 .subject("Application #" + a.getId())
-                .details("Status: " + a.getStatus() + (a.isDemoData() ? " [Demo]" : ""))
-                .demoData(a.isDemoData())
+                .details("Status: " + a.getStatus()
+                        + (a.isPracticeApplication() ? " [Practice]" : a.isDemoData() ? " [Demo]" : ""))
+                .demoData(a.isDemoData() || a.isPracticeApplication())
                 .build()));
 
         logs.sort(Comparator.comparing(AdminAuditLogDTO::getTimestamp,
                 Comparator.nullsLast(Comparator.reverseOrder())));
         return logs;
+    }
+
+    /**
+     * Admin-controlled simulation transition strictly scoped to practice applications.
+     * Never alters genuine hiring records and never emits email/SMS notifications.
+     */
+    @Transactional
+    public ApplicationDTO updatePracticeApplicationStatus(Long applicationId, String rawStatus) {
+        String newStatus = rawStatus == null ? "" : rawStatus.trim().toUpperCase();
+        if (!newStatus.equals("PENDING") && !newStatus.equals("SHORTLISTED")
+                && !newStatus.equals("SELECTED") && !newStatus.equals("REJECTED")) {
+            throw new IllegalArgumentException("Invalid application status: " + newStatus);
+        }
+        Application application = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + applicationId));
+        if (!application.isPracticeApplication()) {
+            throw new IllegalStateException("Simulated status updates apply only to practice applications.");
+        }
+        application.setStatus(newStatus);
+        Application saved = applicationRepository.save(application);
+        return mapperService != null
+                ? mapperService.applicationToDTO(saved)
+                : ApplicationDTO.builder()
+                        .id(saved.getId())
+                        .status(saved.getStatus())
+                        .demoData(saved.isDemoData())
+                        .practiceApplication(saved.isPracticeApplication())
+                        .appliedAt(saved.getAppliedAt())
+                        .build();
     }
 
     private Long companyId(Job j) {

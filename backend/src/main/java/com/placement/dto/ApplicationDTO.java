@@ -20,6 +20,7 @@ public class ApplicationDTO {
     private Long id;
     private String status;
     private boolean demoData;
+    private boolean practiceApplication;
     private LocalDateTime appliedAt;
 
     // Job snapshot

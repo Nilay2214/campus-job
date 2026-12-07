@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ClipboardCheck, Download, Search, X } from 'lucide-react';
+import { ClipboardCheck, Download, Eye, Search, X } from 'lucide-react';
 import adminService from '../../services/adminService';
 import Pagination from '../../components/jobs/Pagination';
 import Alert from '../../components/ui/Alert';
@@ -18,6 +18,13 @@ import {
   getApplicationStatusMeta,
   triggerBlobDownload,
 } from '../../utils/adminDashboardUtils';
+import {
+  getApplicationDetailRoute,
+  getApplicationPageTitle,
+  getCompanyDetailRoute,
+  getJobDetailRoute,
+  getUserDetailRoute,
+} from '../../utils/adminNavigation';
 
 const VALID_STATUSES = ['PENDING', 'SHORTLISTED', 'SELECTED', 'REJECTED'];
 const STATUS_OPTIONS = ['', ...VALID_STATUSES];
@@ -38,6 +45,16 @@ const AdminApplications = () => {
 
   const companyIdFilter = useMemo(() => {
     const raw = searchParams.get('companyId');
+    return raw && /^\d+$/.test(raw) ? raw : '';
+  }, [searchParams]);
+
+  const studentUserIdFilter = useMemo(() => {
+    const raw = searchParams.get('studentUserId');
+    return raw && /^\d+$/.test(raw) ? raw : '';
+  }, [searchParams]);
+
+  const recruiterIdFilter = useMemo(() => {
+    const raw = searchParams.get('recruiterId');
     return raw && /^\d+$/.test(raw) ? raw : '';
   }, [searchParams]);
 
@@ -76,6 +93,10 @@ const AdminApplications = () => {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    setPage(0);
+  }, [statusFilter, jobIdFilter, companyIdFilter, studentUserIdFilter, recruiterIdFilter, monthFilter]);
+
   const loadApplications = useCallback(async () => {
     const seq = ++seqRef.current;
     setLoading(true);
@@ -90,6 +111,8 @@ const AdminApplications = () => {
       if (statusFilter) params.status = statusFilter;
       if (jobIdFilter) params.jobId = jobIdFilter;
       if (companyIdFilter) params.companyId = companyIdFilter;
+      if (studentUserIdFilter) params.studentUserId = studentUserIdFilter;
+      if (recruiterIdFilter) params.recruiterId = recruiterIdFilter;
       if (monthFilter) params.month = monthFilter;
       if (appliedSearch) params.search = appliedSearch;
 
@@ -108,7 +131,19 @@ const AdminApplications = () => {
         setLoading(false);
       }
     }
-  }, [page, pageSize, sortBy, sortDirection, statusFilter, jobIdFilter, companyIdFilter, monthFilter, appliedSearch]);
+  }, [
+    page,
+    pageSize,
+    sortBy,
+    sortDirection,
+    statusFilter,
+    jobIdFilter,
+    companyIdFilter,
+    studentUserIdFilter,
+    recruiterIdFilter,
+    monthFilter,
+    appliedSearch,
+  ]);
 
   useEffect(() => {
     loadApplications();
@@ -126,12 +161,15 @@ const AdminApplications = () => {
     [searchParams, setSearchParams]
   );
 
-  const clearMonthFilter = useCallback(() => {
-    const next = new URLSearchParams(searchParams);
-    next.delete('month');
-    setSearchParams(next);
-    setPage(0);
-  }, [searchParams, setSearchParams]);
+  const removeParam = useCallback(
+    (paramKey) => {
+      const next = new URLSearchParams(searchParams);
+      next.delete(paramKey);
+      setSearchParams(next);
+      setPage(0);
+    },
+    [searchParams, setSearchParams]
+  );
 
   const clearAllFilters = useCallback(() => {
     setSearchInput('');
@@ -148,18 +186,23 @@ const AdminApplications = () => {
       if (statusFilter) params.status = statusFilter;
       if (jobIdFilter) params.jobId = jobIdFilter;
       if (companyIdFilter) params.companyId = companyIdFilter;
+      if (studentUserIdFilter) params.studentUserId = studentUserIdFilter;
+      if (recruiterIdFilter) params.recruiterId = recruiterIdFilter;
       if (monthFilter) params.month = monthFilter;
       if (appliedSearch) params.search = appliedSearch;
       const blob = await adminService.exportApplicationsCsv(params);
-      triggerBlobDownload(blob, `campusjobs-applications-${new Date().toISOString().slice(0, 10)}.csv`);
+      const tag = statusFilter ? `${statusFilter.toLowerCase()}-students` : 'applications';
+      triggerBlobDownload(blob, `campusjobs-${tag}-${new Date().toISOString().slice(0, 10)}.csv`);
     } catch (e) {
       if (e?.status !== 401) {
-        toast.error(extractSectionError(e, 'Failed to export applications CSV'));
+        toast.error(extractSectionError(e, 'Failed to export CSV'));
       }
     } finally {
       if (mountedRef.current) setExporting(false);
     }
   };
+
+  const pageHeading = getApplicationPageTitle(statusFilter);
 
   if (loading && appsPage.content.length === 0 && !error) {
     return (
@@ -183,24 +226,70 @@ const AdminApplications = () => {
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
               <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
             </span>
-            <Badge variant="neutral">{appsPage.totalElements} Applications</Badge>
-            {statusFilter ? <Badge variant="information">{statusFilter}</Badge> : null}
+            <Link
+              to="/admin/applications"
+              onClick={clearAllFilters}
+              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <Badge variant="neutral">{appsPage.totalElements} Records</Badge>
+            </Link>
+            {statusFilter ? <Badge variant={getApplicationStatusMeta(statusFilter).variant}>{statusFilter}</Badge> : null}
             {monthFilter ? (
               <button
                 type="button"
-                onClick={clearMonthFilter}
+                onClick={() => removeParam('month')}
                 className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB] hover:bg-blue-100"
               >
                 <span>Month: {monthFilter}</span>
                 <X className="h-3 w-3" aria-hidden="true" />
               </button>
             ) : null}
+            {jobIdFilter ? (
+              <button
+                type="button"
+                onClick={() => removeParam('jobId')}
+                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB]"
+              >
+                <span>Job #{jobIdFilter}</span>
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
+            {companyIdFilter ? (
+              <button
+                type="button"
+                onClick={() => removeParam('companyId')}
+                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB]"
+              >
+                <span>Company #{companyIdFilter}</span>
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
+            {studentUserIdFilter ? (
+              <button
+                type="button"
+                onClick={() => removeParam('studentUserId')}
+                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB]"
+              >
+                <span>Student #{studentUserIdFilter}</span>
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
+            {recruiterIdFilter ? (
+              <button
+                type="button"
+                onClick={() => removeParam('recruiterId')}
+                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB]"
+              >
+                <span>Recruiter #{recruiterIdFilter}</span>
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            Platform Applications
+            {pageHeading}
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Unified candidate submissions across all hiring stages. Click any row to inspect candidate, job, and stage details.
+            Click a student name for account details, job or company to inspect listings, or open the application record.
           </p>
         </div>
 
@@ -220,11 +309,7 @@ const AdminApplications = () => {
         <Alert
           variant="danger"
           title="Unable to load applications"
-          action={
-            <Button variant="outline" size="sm" onClick={loadApplications}>
-              Retry
-            </Button>
-          }
+          action={<Button variant="outline" size="sm" onClick={loadApplications}>Retry</Button>}
         >
           {error}
         </Alert>
@@ -238,7 +323,7 @@ const AdminApplications = () => {
               label="Search Applications"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search student name, email, role, company, or application ID..."
+              placeholder="Search student name, college, email, role, company, or ID..."
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
@@ -260,6 +345,7 @@ const AdminApplications = () => {
               <option value="appliedAt:asc">Oldest First</option>
               <option value="studentName:asc">Student Name (A–Z)</option>
               <option value="jobTitle:asc">Job Role (A–Z)</option>
+              <option value="companyName:asc">Company Name (A–Z)</option>
             </Select>
           </div>
         </div>
@@ -287,7 +373,7 @@ const AdminApplications = () => {
             })}
           </div>
 
-          {statusFilter || jobIdFilter || companyIdFilter || monthFilter || appliedSearch ? (
+          {statusFilter || jobIdFilter || companyIdFilter || studentUserIdFilter || recruiterIdFilter || monthFilter || appliedSearch ? (
             <Button variant="ghost" size="sm" onClick={clearAllFilters}>
               Clear Filters
             </Button>
@@ -299,7 +385,7 @@ const AdminApplications = () => {
         <EmptyState
           icon={ClipboardCheck}
           title="No applications found"
-          description="No applications match your current search or filter selection."
+          description="No matching student applications were found for your current filter selection."
           actionLabel={statusFilter || appliedSearch || monthFilter ? 'Clear Filters' : undefined}
           onAction={clearAllFilters}
         />
@@ -310,37 +396,58 @@ const AdminApplications = () => {
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-                    <th className="px-5 py-3.5">Candidate</th>
-                    <th className="px-4 py-3.5">Role</th>
+                    <th className="px-5 py-3.5">Student</th>
+                    <th className="px-4 py-3.5">College</th>
+                    <th className="px-4 py-3.5">Job</th>
                     <th className="px-4 py-3.5">Company</th>
-                    <th className="px-4 py-3.5">Academic</th>
-                    <th className="px-4 py-3.5">Stage</th>
-                    <th className="px-5 py-3.5 text-right">Applied</th>
+                    <th className="px-4 py-3.5">Applied On</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {appsPage.content.map((app) => {
                     const statusMeta = getApplicationStatusMeta(app.status);
-                    const detailUrl = `/admin/applications/${app.id}`;
+                    const detailUrl = getApplicationDetailRoute(app.id);
                     return (
                       <tr
                         key={app.id}
+                        tabIndex={0}
                         onClick={() => navigate(detailUrl)}
-                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            navigate(detailUrl);
+                          }
+                        }}
+                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB]"
                       >
                         <td className="px-5 py-4">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigate(detailUrl);
-                            }}
-                            aria-label={`View application #${app.id} for ${app.studentName || 'candidate'}`}
-                            className="rounded text-left font-semibold text-[#0F172A] hover:text-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
-                          >
-                            {app.studentName || 'Unknown candidate'}
-                          </button>
+                          {app.studentUserId ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(getUserDetailRoute(app.studentUserId));
+                              }}
+                              aria-label={`Open student profile for ${app.studentName || 'student'}`}
+                              className="rounded text-left font-semibold text-[#0F172A] hover:text-[#2563EB] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                            >
+                              {app.studentName || 'Unknown Student'}
+                            </button>
+                          ) : (
+                            <span className="font-semibold text-[#0F172A]">
+                              {app.studentName || 'Unknown Student'}
+                            </span>
+                          )}
                           <p className="mt-0.5 text-xs text-[#64748B]">{app.studentEmail || '—'}</p>
+                        </td>
+                        <td className="px-4 py-4 text-xs">
+                          <p className="font-medium text-[#0F172A]">{app.collegeName || '—'}</p>
+                          <p className="text-[#64748B]">
+                            {app.branch || '—'}
+                            {app.cgpa ? ` · ${app.cgpa} CGPA` : ''}
+                          </p>
                         </td>
                         <td className="px-4 py-4 text-xs text-[#0F172A]">
                           {app.jobId ? (
@@ -348,7 +455,7 @@ const AdminApplications = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                navigate(`/admin/jobs/${app.jobId}`);
+                                navigate(getJobDetailRoute(app.jobId));
                               }}
                               className="font-medium text-[#2563EB] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                             >
@@ -358,16 +465,40 @@ const AdminApplications = () => {
                             app.jobTitle || '—'
                           )}
                         </td>
-                        <td className="px-4 py-4 text-xs text-[#64748B]">{app.companyName || '—'}</td>
-                        <td className="px-4 py-4 text-xs text-[#64748B]">
-                          {app.branch || '—'}
-                          {app.cgpa ? ` · ${app.cgpa} CGPA` : ''}
+                        <td className="px-4 py-4 text-xs">
+                          {app.companyId ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(getCompanyDetailRoute(app.companyId, app.companyName));
+                              }}
+                              className="font-medium text-[#0F172A] hover:text-[#2563EB] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                            >
+                              {app.companyName || '—'}
+                            </button>
+                          ) : (
+                            app.companyName || '—'
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4 text-xs text-[#64748B]">
+                          {formatShortDate(app.appliedAt)}
                         </td>
                         <td className="px-4 py-4">
                           <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
                         </td>
-                        <td className="whitespace-nowrap px-5 py-4 text-right text-xs text-[#64748B]">
-                          {formatShortDate(app.appliedAt)}
+                        <td className="px-5 py-4 text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(detailUrl);
+                            }}
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>View</span>
+                          </Button>
                         </td>
                       </tr>
                     );
@@ -383,7 +514,7 @@ const AdminApplications = () => {
               return (
                 <Card
                   key={app.id}
-                  onClick={() => navigate(`/admin/applications/${app.id}`)}
+                  onClick={() => navigate(getApplicationDetailRoute(app.id))}
                   className="cursor-pointer p-4 transition-colors hover:border-slate-300"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -391,7 +522,8 @@ const AdminApplications = () => {
                       <h2 className="truncate text-sm font-semibold text-[#0F172A]">
                         {app.studentName || 'Unknown candidate'}
                       </h2>
-                      <p className="truncate text-xs text-[#64748B]">
+                      <p className="truncate text-xs text-[#64748B]">{app.collegeName || app.studentEmail || '—'}</p>
+                      <p className="mt-1 truncate text-xs font-medium text-[#0F172A]">
                         {app.jobTitle || '—'} · {app.companyName || '—'}
                       </p>
                     </div>

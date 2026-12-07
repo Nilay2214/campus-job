@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ADMIN_DASHBOARD_KPI_DESTINATIONS,
-  getApplicationsListRoute,
   getApplicationDetailRoute,
+  getApplicationPageTitle,
+  getApplicationsListRoute,
+  getAuditTargetRoute,
   getCompanyDetailRoute,
   getJobDetailRoute,
   getJobsListRoute,
   getUserDetailRoute,
+  getUsersListRoute,
 } from './adminNavigation.js';
 
 test('all 12 Admin dashboard KPI destinations point to unified filtered routes', () => {
@@ -25,16 +28,46 @@ test('all 12 Admin dashboard KPI destinations point to unified filtered routes',
   assert.equal(ADMIN_DASHBOARD_KPI_DESTINATIONS.selectedPlacements, '/admin/applications?status=SELECTED');
 });
 
-test('interactive chart filters build stage, month, and employmentType query routes', () => {
+test('interactive chart filters build stage, role, month, and employmentType query routes', () => {
   assert.equal(getApplicationsListRoute({ status: 'pending' }), '/admin/applications?status=PENDING');
-  assert.equal(getApplicationsListRoute({ status: 'SELECTED', month: '2026-12' }), '/admin/applications?status=SELECTED&month=2026-12');
-  assert.equal(getJobsListRoute({ employmentType: 'full_time' }), '/admin/jobs?employmentType=FULL_TIME');
+  assert.equal(
+    getApplicationsListRoute({ status: 'SELECTED', month: '2026-12' }),
+    '/admin/applications?status=SELECTED&month=2026-12'
+  );
+  assert.equal(
+    getUsersListRoute({ role: 'student', month: '2026-09' }),
+    '/admin/users?role=STUDENT&month=2026-09'
+  );
+  assert.equal(
+    getJobsListRoute({ employmentType: 'full_time' }),
+    '/admin/jobs?employmentType=FULL_TIME'
+  );
+  assert.equal(
+    getJobsListRoute({ recruiterId: 77 }),
+    '/admin/jobs?recruiterId=77'
+  );
+  assert.equal(
+    getApplicationsListRoute({ recruiterId: 77 }),
+    '/admin/applications?recruiterId=77'
+  );
 });
 
-test('table row helpers route to existing user, company, job, and application detail pages', () => {
+test('application headings match student-centric status terminology', () => {
+  assert.equal(getApplicationPageTitle(''), 'All Applications');
+  assert.equal(getApplicationPageTitle('PENDING'), 'Pending Students');
+  assert.equal(getApplicationPageTitle('SHORTLISTED'), 'Shortlisted Students');
+  assert.equal(getApplicationPageTitle('SELECTED'), 'Selected Students');
+  assert.equal(getApplicationPageTitle('REJECTED'), 'Rejected Students');
+});
+
+test('table rows and audit logs resolve directly to detail routes', () => {
   assert.equal(getUserDetailRoute(42), '/admin/users/42');
   assert.equal(getCompanyDetailRoute(15, 'Sahyadri Labs'), '/admin/companies/15');
   assert.equal(getCompanyDetailRoute(null, 'Sahyadri Labs'), '/admin/companies?search=Sahyadri+Labs');
   assert.equal(getJobDetailRoute(60105), '/admin/jobs/60105');
   assert.equal(getApplicationDetailRoute(7009), '/admin/applications/7009');
+  assert.equal(getAuditTargetRoute({ targetType: 'USER', targetId: 12 }), '/admin/users/12');
+  assert.equal(getAuditTargetRoute({ targetType: 'COMPANY', targetId: 34 }), '/admin/companies/34');
+  assert.equal(getAuditTargetRoute({ targetType: 'JOB', targetId: 56 }), '/admin/jobs/56');
+  assert.equal(getAuditTargetRoute({ targetType: 'APPLICATION', targetId: 78 }), '/admin/applications/78');
 });

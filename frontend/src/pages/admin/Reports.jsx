@@ -27,6 +27,14 @@ import {
   getJobStatusMeta,
   triggerBlobDownload,
 } from '../../utils/adminDashboardUtils';
+import {
+  getApplicationsListRoute,
+  getCompaniesListRoute,
+  getCompanyDetailRoute,
+  getJobDetailRoute,
+  getJobsListRoute,
+  getUsersListRoute,
+} from '../../utils/adminNavigation';
 
 const Reports = () => {
   const navigate = useNavigate();
@@ -206,33 +214,28 @@ const Reports = () => {
         <Alert
           variant="danger"
           title="Unable to load platform reports"
-          action={
-            <Button variant="outline" size="sm" onClick={() => loadReports()}>
-              Retry
-            </Button>
-          }
+          action={<Button variant="outline" size="sm" onClick={() => loadReports()}>Retry</Button>}
         >
           {error}
         </Alert>
       ) : null}
 
-      {/* Platform totals */}
       <section aria-label="Platform report metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           title="Total Students"
           value={report?.totalStudents ?? 0}
-          hint="Registered candidate accounts"
+          hint="View complete student directory"
           icon={<GraduationCap className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-blue-100 bg-[#EFF6FF] text-[#2563EB]"
-          to="/admin/users?role=STUDENT"
+          to={getUsersListRoute({ role: 'STUDENT' })}
         />
         <StatCard
           title="Total Recruiters"
           value={report?.totalRecruiters ?? 0}
-          hint={`${report?.totalCompanies ?? 0} companies registered`}
+          hint="View all recruiter accounts"
           icon={<UserCheck className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-green-200 bg-green-50 text-[#16A34A]"
-          to="/admin/users?role=RECRUITER"
+          to={getUsersListRoute({ role: 'RECRUITER' })}
         />
         <StatCard
           title="Total Companies"
@@ -240,7 +243,7 @@ const Reports = () => {
           hint="Click to browse all employers"
           icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-blue-100 bg-[#EFF6FF] text-[#2563EB]"
-          to="/admin/companies"
+          to={getCompaniesListRoute()}
         />
         <StatCard
           title="Selected Placements"
@@ -248,7 +251,7 @@ const Reports = () => {
           hint={`Out of ${report?.totalApplications ?? 0} total applications`}
           icon={<Award className="h-5 w-5" aria-hidden="true" />}
           iconClass="border-green-200 bg-green-50 text-[#16A34A]"
-          to="/admin/applications?status=SELECTED"
+          to={getApplicationsListRoute({ status: 'SELECTED' })}
         />
       </section>
 
@@ -261,28 +264,28 @@ const Reports = () => {
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
-              to="/admin/jobs"
+              to={getJobsListRoute()}
               className="inline-flex items-center gap-2 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#CBD5E1] hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               <span>Total Jobs</span>
               <Badge variant="neutral">{report?.totalJobs ?? 0}</Badge>
             </Link>
             <Link
-              to="/admin/jobs?status=ACTIVE"
+              to={getJobsListRoute({ status: 'ACTIVE' })}
               className="inline-flex items-center gap-2 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#CBD5E1] hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               <span>Active</span>
               <Badge variant="success">{report?.activeJobs ?? 0}</Badge>
             </Link>
             <Link
-              to="/admin/jobs?status=CLOSED"
+              to={getJobsListRoute({ status: 'CLOSED' })}
               className="inline-flex items-center gap-2 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#CBD5E1] hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               <span>Closed</span>
               <Badge variant="neutral">{report?.closedJobs ?? 0}</Badge>
             </Link>
             <Link
-              to="/admin/jobs?status=DRAFT"
+              to={getJobsListRoute({ status: 'DRAFT' })}
               className="inline-flex items-center gap-2 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#CBD5E1] hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               <span>Draft</span>
@@ -298,11 +301,11 @@ const Reports = () => {
           <div>
             <h2 className="text-base font-semibold text-[#0F172A]">Application Funnel Breakdown</h2>
             <p className="text-xs text-[#64748B]">
-              Click any stage to filter the {report?.totalApplications ?? 0} platform applications
+              Click any stage to view the matching students and their application details
             </p>
           </div>
           <Link
-            to="/admin/applications"
+            to={getApplicationsListRoute()}
             className="inline-flex items-center gap-1 rounded-[8px] px-2.5 py-1 text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
           >
             <span>{report?.totalApplications ?? 0} total applications</span>
@@ -316,7 +319,7 @@ const Reports = () => {
               <button
                 key={stage.label}
                 type="button"
-                onClick={() => navigate(`/admin/applications?status=${stage.statusKey}`)}
+                onClick={() => navigate(getApplicationsListRoute({ status: stage.statusKey }))}
                 aria-label={`${stage.label}: ${stage.count} (${stage.pct}%). Filter applications by ${stage.statusKey}`}
                 className="w-full cursor-pointer rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-left transition-all duration-150 hover:border-slate-300 hover:bg-white hover:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
               >
@@ -346,9 +349,16 @@ const Reports = () => {
           <div className="flex items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-4 sm:px-6">
             <div>
               <h2 className="text-base font-semibold text-[#0F172A]">Top Jobs by Applications</h2>
-              <p className="text-xs text-[#64748B]">Click a role row to open job details and applicants</p>
+              <p className="text-xs text-[#64748B]">
+                Click role for job details, company for employer profile, or application count to list applicants
+              </p>
             </div>
-            <Badge variant="information">{topJobs.length}</Badge>
+            <Link
+              to="/admin/jobs"
+              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <Badge variant="information">{topJobs.length}</Badge>
+            </Link>
           </div>
 
           {topJobs.length === 0 ? (
@@ -375,12 +385,19 @@ const Reports = () => {
                     {topJobs.map((job, idx) => {
                       const statusMeta = getJobStatusMeta(job?.status);
                       const companyName = job?.companyName || '';
-                      const targetUrl = job?.jobId ? `/admin/jobs/${job.jobId}` : '/admin/jobs';
+                      const targetUrl = getJobDetailRoute(job?.jobId);
                       return (
                         <tr
                           key={job?.jobId ?? `${job?.title}-${idx}`}
+                          tabIndex={0}
                           onClick={() => navigate(targetUrl)}
-                          className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              navigate(targetUrl);
+                            }
+                          }}
+                          className="cursor-pointer transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB]"
                         >
                           <td className="px-6 py-3.5 font-medium text-[#0F172A]">
                             <button
@@ -396,13 +413,39 @@ const Reports = () => {
                             </button>
                           </td>
                           <td className="px-6 py-3.5 text-[#64748B]">
-                            {companyName || '—'}
+                            {companyName ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate(getCompanyDetailRoute(job?.companyId, companyName));
+                                }}
+                                className="font-medium text-[#0F172A] hover:text-[#2563EB] hover:underline"
+                              >
+                                {companyName}
+                              </button>
+                            ) : (
+                              '—'
+                            )}
                           </td>
                           <td className="px-6 py-3.5">
                             <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
                           </td>
-                          <td className="px-6 py-3.5 text-right font-semibold tabular-nums text-[#0F172A]">
-                            {job?.applicationCount ?? 0}
+                          <td className="px-6 py-3.5 text-right font-semibold tabular-nums">
+                            {job?.jobId ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate(getApplicationsListRoute({ jobId: job.jobId }));
+                                }}
+                                className="inline-flex cursor-pointer items-center rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100"
+                              >
+                                {job?.applicationCount ?? 0}
+                              </button>
+                            ) : (
+                              job?.applicationCount ?? 0
+                            )}
                           </td>
                         </tr>
                       );
@@ -415,7 +458,7 @@ const Reports = () => {
                 {topJobs.map((job, idx) => {
                   const statusMeta = getJobStatusMeta(job?.status);
                   const companyName = job?.companyName || '';
-                  const targetUrl = job?.jobId ? `/admin/jobs/${job.jobId}` : '/admin/jobs';
+                  const targetUrl = getJobDetailRoute(job?.jobId);
                   return (
                     <button
                       key={job?.jobId ?? `${job?.title}-${idx}`}
@@ -450,7 +493,12 @@ const Reports = () => {
               <h2 className="text-base font-semibold text-[#0F172A]">Companies by Job Postings</h2>
               <p className="text-xs text-[#64748B]">Click an employer to open its company profile</p>
             </div>
-            <Badge variant="neutral">{companiesByJobs.length}</Badge>
+            <Link
+              to="/admin/companies"
+              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <Badge variant="neutral">{companiesByJobs.length}</Badge>
+            </Link>
           </div>
 
           {companiesByJobs.length === 0 ? (
@@ -467,11 +515,7 @@ const Reports = () => {
                 const count = Number(company?.jobCount) || 0;
                 const pct = count === 0 ? 0 : Math.max(6, Math.round((count / maxJobsPerCompany) * 100));
                 const companyName = company?.companyName || '';
-                const targetUrl = company?.companyId
-                  ? `/admin/companies/${company.companyId}`
-                  : companyName
-                  ? `/admin/companies?search=${encodeURIComponent(companyName)}`
-                  : '/admin/companies';
+                const targetUrl = getCompanyDetailRoute(company?.companyId, companyName);
                 return (
                   <button
                     key={`${company?.companyId ?? companyName}-${idx}`}

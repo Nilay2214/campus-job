@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
   BarChart3,
@@ -11,8 +11,6 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -34,6 +32,12 @@ import EmptyState from '../../components/ui/EmptyState';
 import Skeleton from '../../components/ui/Skeleton';
 import StatCard from '../../components/ui/StatCard';
 import { extractSectionError } from '../../utils/adminDashboardUtils';
+import {
+  getApplicationsListRoute,
+  getCompanyDetailRoute,
+  getJobsListRoute,
+  getUsersListRoute,
+} from '../../utils/adminNavigation';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -161,18 +165,31 @@ const PlacementAnalytics = () => {
     return Array.from(byKey.values()).sort((a, b) => a.sortKey - b.sortKey);
   }, [data]);
 
-  const userGrowthData = useMemo(() => {
-    return (data?.userGrowth || [])
-      .map((item) => {
+  const registrationComparison = useMemo(() => {
+    const byKey = new Map();
+    const upsert = (list, field) => {
+      (list || []).forEach((item) => {
         const y = Number(item?.year) || 0;
         const m = Number(item?.month) || 0;
-        return {
-          sortKey: y * 100 + m,
-          label: formatMonthLabel(y, m),
-          users: Number(item?.count) || 0,
-        };
-      })
-      .sort((a, b) => a.sortKey - b.sortKey);
+        const sortKey = y * 100 + m;
+        const id = `${y}-${String(m).padStart(2, '0')}`;
+        if (!byKey.has(id)) {
+          byKey.set(id, {
+            id,
+            sortKey,
+            label: formatMonthLabel(y, m),
+            students: 0,
+            recruiters: 0,
+            total: 0,
+          });
+        }
+        byKey.get(id)[field] = Number(item?.count) || 0;
+      });
+    };
+    upsert(data?.studentGrowth, 'students');
+    upsert(data?.recruiterGrowth, 'recruiters');
+    upsert(data?.userGrowth, 'total');
+    return Array.from(byKey.values()).sort((a, b) => a.sortKey - b.sortKey);
   }, [data]);
 
   const jobsByTypeData = useMemo(() => {
@@ -201,16 +218,17 @@ const PlacementAnalytics = () => {
     const selectionRate =
       totalApplications > 0 ? Math.round((selectedPlacements / totalApplications) * 100) : 0;
     const totalJobs = jobsByTypeData.reduce((acc, j) => acc + j.count, 0);
-    const totalUsersTracked = userGrowthData.reduce((acc, u) => acc + u.users, 0);
+    const totalStudents = registrationComparison.reduce((acc, u) => acc + u.students, 0);
+    const totalRecruiters = registrationComparison.reduce((acc, u) => acc + u.recruiters, 0);
 
     return [
       {
         title: 'Total Applications',
         value: totalApplications,
-        hint: 'Click to inspect all applications',
+        hint: 'View all student applications',
         icon: <FileText className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-blue-100 bg-[#EFF6FF] text-[#2563EB]',
-        to: '/admin/applications',
+        to: getApplicationsListRoute(),
       },
       {
         title: 'Selected Placements',
@@ -218,7 +236,7 @@ const PlacementAnalytics = () => {
         hint: `${selectionRate}% overall selection rate`,
         icon: <Award className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-green-200 bg-green-50 text-[#16A34A]',
-        to: '/admin/applications?status=SELECTED',
+        to: getApplicationsListRoute({ status: 'SELECTED' }),
       },
       {
         title: 'Jobs Tracked',
@@ -226,18 +244,18 @@ const PlacementAnalytics = () => {
         hint: `Across ${jobsByTypeData.length} job type${jobsByTypeData.length === 1 ? '' : 's'}`,
         icon: <Briefcase className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-amber-200 bg-amber-50 text-[#D97706]',
-        to: '/admin/jobs',
+        to: getJobsListRoute(),
       },
       {
-        title: 'Registered Accounts',
-        value: totalUsersTracked,
-        hint: `${topCompanies.length} top hiring employers`,
+        title: 'Registered Students',
+        value: totalStudents,
+        hint: `${totalRecruiters} recruiters across ${topCompanies.length} top companies`,
         icon: <Users className="h-5 w-5" aria-hidden="true" />,
         iconClass: 'border-slate-200 bg-slate-100 text-[#172554]',
-        to: '/admin/users',
+        to: getUsersListRoute({ role: 'STUDENT' }),
       },
     ];
-  }, [statusData, jobsByTypeData, userGrowthData, topCompanies]);
+  }, [statusData, jobsByTypeData, registrationComparison, topCompanies]);
 
   if (loading) {
     return (
@@ -268,7 +286,7 @@ const PlacementAnalytics = () => {
             Placement Analytics
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Platform-wide application trends, stage conversion, user growth, and top hiring companies.
+            Click any KPI, chart bar, status segment, or company row to open matching records.
           </p>
         </div>
 
@@ -289,11 +307,7 @@ const PlacementAnalytics = () => {
         <Alert
           variant="danger"
           title="Unable to load placement analytics"
-          action={
-            <Button variant="outline" size="sm" onClick={() => loadAnalytics()}>
-              Retry
-            </Button>
-          }
+          action={<Button variant="outline" size="sm" onClick={() => loadAnalytics()}>Retry</Button>}
         >
           {error}
         </Alert>
@@ -322,10 +336,15 @@ const PlacementAnalytics = () => {
                 Monthly Applications &amp; Placements
               </h2>
               <p className="mt-0.5 text-xs text-[#64748B]">
-                Click any bar to inspect applications or placements for that month
+                Click any bar to inspect applications or selected students for that month
               </p>
             </div>
-            <Badge variant="information">{monthlyComparison.length} months</Badge>
+            <Link
+              to="/admin/applications"
+              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <Badge variant="information">{monthlyComparison.length} months</Badge>
+            </Link>
           </div>
 
           {monthlyComparison.length === 0 ? (
@@ -362,23 +381,19 @@ const PlacementAnalytics = () => {
                     cursor="pointer"
                     onClick={(barData) => {
                       const monthId = barData?.payload?.id || barData?.id;
-                      navigate(monthId ? `/admin/applications?month=${encodeURIComponent(monthId)}` : '/admin/applications');
+                      navigate(getApplicationsListRoute({ month: monthId }));
                     }}
                   />
                   <Bar
                     dataKey="placements"
-                    name="Placements"
+                    name="Selected Placements"
                     fill="#16A34A"
                     radius={[6, 6, 0, 0]}
                     maxBarSize={36}
                     cursor="pointer"
                     onClick={(barData) => {
                       const monthId = barData?.payload?.id || barData?.id;
-                      navigate(
-                        monthId
-                          ? `/admin/applications?status=SELECTED&month=${encodeURIComponent(monthId)}`
-                          : '/admin/applications?status=SELECTED'
-                      );
+                      navigate(getApplicationsListRoute({ status: 'SELECTED', month: monthId }));
                     }}
                   />
                 </BarChart>
@@ -395,7 +410,7 @@ const PlacementAnalytics = () => {
                 Applications by Status
               </h2>
               <p className="mt-0.5 text-xs text-[#64748B]">
-                Click any slice or stage below to open matching applications
+                Click any slice or stage button to open the matching student list
               </p>
             </div>
           </div>
@@ -423,11 +438,7 @@ const PlacementAnalytics = () => {
                       cursor="pointer"
                       onClick={(slice) => {
                         const rawStatus = slice?.rawKey || slice?.payload?.rawKey;
-                        navigate(
-                          rawStatus
-                            ? `/admin/applications?status=${encodeURIComponent(rawStatus)}`
-                            : '/admin/applications'
-                        );
+                        navigate(getApplicationsListRoute({ status: rawStatus }));
                       }}
                     >
                       {statusData.map((entry) => (
@@ -449,9 +460,7 @@ const PlacementAnalytics = () => {
                   <button
                     key={entry.rawKey}
                     type="button"
-                    onClick={() =>
-                      navigate(`/admin/applications?status=${encodeURIComponent(entry.rawKey)}`)
-                    }
+                    onClick={() => navigate(getApplicationsListRoute({ status: entry.rawKey }))}
                     aria-label={`${entry.name}: ${entry.value}. Filter applications to ${entry.name}`}
                     className="flex w-full cursor-pointer items-center justify-between rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-left text-xs transition-all duration-150 hover:border-slate-300 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                   >
@@ -472,45 +481,43 @@ const PlacementAnalytics = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* User Growth */}
+        {/* Monthly Student & Recruiter Registrations */}
         <Card className="p-5 sm:p-6 lg:col-span-6">
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-[#0F172A]">User Registration Growth</h2>
+              <h2 className="text-base font-semibold text-[#0F172A]">
+                Monthly Student &amp; Recruiter Registrations
+              </h2>
               <p className="mt-0.5 text-xs text-[#64748B]">
-                Monthly new student, recruiter, and admin account registrations
+                Click Student or Recruiter bars to open accounts registered in that month
               </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Link
+                to={getUsersListRoute({ role: 'STUDENT' })}
+                className="rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2563EB] hover:bg-blue-100"
+              >
+                Students
+              </Link>
+              <Link
+                to={getUsersListRoute({ role: 'RECRUITER' })}
+                className="rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#16A34A] hover:bg-green-100"
+              >
+                Recruiters
+              </Link>
             </div>
           </div>
 
-          {userGrowthData.length === 0 ? (
+          {registrationComparison.length === 0 ? (
             <EmptyState
               icon={Users}
               title="No user growth history"
               description="Monthly registration metrics will appear here."
             />
           ) : (
-            <div
-              className="min-w-0 cursor-pointer rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
-              onClick={() => navigate('/admin/users')}
-              role="button"
-              tabIndex={0}
-              aria-label="Open Manage Users from User Registration Growth chart"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  navigate('/admin/users');
-                }
-              }}
-            >
+            <div className="min-w-0">
               <ResponsiveContainer width="100%" height={240}>
-                <AreaChart data={userGrowthData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="userGrowthFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#172554" stopOpacity={0.22} />
-                      <stop offset="95%" stopColor="#172554" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
+                <BarChart data={registrationComparison} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis
                     dataKey="label"
@@ -525,16 +532,32 @@ const PlacementAnalytics = () => {
                     tickLine={false}
                   />
                   <Tooltip content={<LightTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="users"
-                    name="New Users"
-                    stroke="#172554"
-                    strokeWidth={2}
-                    fill="url(#userGrowthFill)"
-                    activeDot={{ r: 5, cursor: 'pointer', onClick: () => navigate('/admin/users') }}
+                  <Legend wrapperStyle={{ fontSize: '12px', color: '#64748B' }} />
+                  <Bar
+                    dataKey="students"
+                    name="Students"
+                    fill="#2563EB"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={30}
+                    cursor="pointer"
+                    onClick={(barData) => {
+                      const monthId = barData?.payload?.id || barData?.id;
+                      navigate(getUsersListRoute({ role: 'STUDENT', month: monthId }));
+                    }}
                   />
-                </AreaChart>
+                  <Bar
+                    dataKey="recruiters"
+                    name="Recruiters"
+                    fill="#16A34A"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={30}
+                    cursor="pointer"
+                    onClick={(barData) => {
+                      const monthId = barData?.payload?.id || barData?.id;
+                      navigate(getUsersListRoute({ role: 'RECRUITER', month: monthId }));
+                    }}
+                  />
+                </BarChart>
               </ResponsiveContainer>
             </div>
           )}
@@ -549,6 +572,12 @@ const PlacementAnalytics = () => {
                 Click a category bar to view jobs of that employment type
               </p>
             </div>
+            <Link
+              to="/admin/jobs"
+              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <Badge variant="neutral">{jobsByTypeData.reduce((a, b) => a + b.count, 0)} jobs</Badge>
+            </Link>
           </div>
 
           {jobsByTypeData.length === 0 ? (
@@ -584,11 +613,7 @@ const PlacementAnalytics = () => {
                     cursor="pointer"
                     onClick={(barData) => {
                       const rawType = barData?.rawKey || barData?.payload?.rawKey;
-                      navigate(
-                        rawType
-                          ? `/admin/jobs?employmentType=${encodeURIComponent(rawType)}`
-                          : '/admin/jobs'
-                      );
+                      navigate(getJobsListRoute({ employmentType: rawType }));
                     }}
                   />
                 </BarChart>
@@ -604,10 +629,15 @@ const PlacementAnalytics = () => {
           <div>
             <h2 className="text-base font-semibold text-[#0F172A]">Top Hiring Companies</h2>
             <p className="text-xs text-[#64748B]">
-              Click any employer row to inspect its company profile and job postings
+              Click a company row for its profile, or click Posted Jobs / Applications counts to filter records
             </p>
           </div>
-          <Badge variant="neutral">{topCompanies.length} ranked</Badge>
+          <Link
+            to="/admin/companies"
+            className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+          >
+            <Badge variant="neutral">{topCompanies.length} ranked</Badge>
+          </Link>
         </div>
 
         {topCompanies.length === 0 ? (
@@ -620,7 +650,6 @@ const PlacementAnalytics = () => {
           </div>
         ) : (
           <>
-            {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
@@ -637,16 +666,19 @@ const PlacementAnalytics = () => {
                     const jobs = Number(company?.jobCount) || 0;
                     const pct = Math.max(4, Math.round((apps / maxCompanyApplications) * 100));
                     const companyName = company?.companyName || '';
-                    const targetUrl = company?.companyId
-                      ? `/admin/companies/${company.companyId}`
-                      : companyName
-                      ? `/admin/companies?search=${encodeURIComponent(companyName)}`
-                      : '/admin/companies';
+                    const targetUrl = getCompanyDetailRoute(company?.companyId, companyName);
                     return (
                       <tr
                         key={`${company?.companyId ?? companyName}-${idx}`}
+                        tabIndex={0}
                         onClick={() => navigate(targetUrl)}
-                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            navigate(targetUrl);
+                          }
+                        }}
+                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB]"
                       >
                         <td className="px-6 py-3.5 font-medium text-[#0F172A]">
                           <button
@@ -664,8 +696,38 @@ const PlacementAnalytics = () => {
                             <span>{companyName || 'Unknown company'}</span>
                           </button>
                         </td>
-                        <td className="px-6 py-3.5 tabular-nums text-[#0F172A]">{jobs}</td>
-                        <td className="px-6 py-3.5 font-semibold tabular-nums text-[#0F172A]">{apps}</td>
+                        <td className="px-6 py-3.5 tabular-nums">
+                          {company?.companyId ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(getJobsListRoute({ companyId: company.companyId }));
+                              }}
+                              className="inline-flex cursor-pointer items-center rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100"
+                            >
+                              {jobs}
+                            </button>
+                          ) : (
+                            jobs
+                          )}
+                        </td>
+                        <td className="px-6 py-3.5 font-semibold tabular-nums">
+                          {company?.companyId ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(getApplicationsListRoute({ companyId: company.companyId }));
+                              }}
+                              className="inline-flex cursor-pointer items-center rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-0.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-100"
+                            >
+                              {apps}
+                            </button>
+                          ) : (
+                            apps
+                          )}
+                        </td>
                         <td className="px-6 py-3.5">
                           <div className="h-2 w-44 overflow-hidden rounded-full bg-[#E2E8F0]">
                             <div
@@ -681,15 +743,10 @@ const PlacementAnalytics = () => {
               </table>
             </div>
 
-            {/* Mobile list */}
             <div className="divide-y divide-[#E2E8F0] md:hidden">
               {topCompanies.map((company, idx) => {
                 const companyName = company?.companyName || '';
-                const targetUrl = company?.companyId
-                  ? `/admin/companies/${company.companyId}`
-                  : companyName
-                  ? `/admin/companies?search=${encodeURIComponent(companyName)}`
-                  : '/admin/companies';
+                const targetUrl = getCompanyDetailRoute(company?.companyId, companyName);
                 return (
                   <button
                     key={`${company?.companyId ?? companyName}-${idx}`}

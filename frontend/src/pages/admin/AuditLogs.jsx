@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowDownUp,
   Clock,
@@ -22,6 +23,7 @@ import {
   formatDateTime,
   getAuditActionVariant,
 } from '../../utils/adminDashboardUtils';
+import { getAuditTargetRoute } from '../../utils/adminNavigation';
 
 const ACTION_FILTERS = [
   { value: 'ALL', label: 'All Events' },
@@ -44,6 +46,7 @@ const matchesActionCategory = (action, filter) => {
 };
 
 const AuditLogs = () => {
+  const navigate = useNavigate();
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -156,7 +159,13 @@ const AuditLogs = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <Badge variant="neutral">{logs.length} total events</Badge>
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+          >
+            <Badge variant="neutral">{logs.length} total events</Badge>
+          </button>
           <Button
             variant="outline"
             size="sm"
@@ -257,40 +266,60 @@ const AuditLogs = () => {
         </Card>
       ) : (
         <div className="space-y-3">
-          {paginatedLogs.map((log, index) => (
-            <Card
-              key={`${log?.timestamp || 'ts'}-${log?.action || 'act'}-${index}`}
-              className="p-4 sm:p-5"
-            >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={getAuditActionVariant(log?.action)}>
-                      {log?.action || 'EVENT'}
-                    </Badge>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
-                      <User className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span className="break-all font-medium text-[#0F172A]">
-                        {log?.actor || 'System'}
+          {paginatedLogs.map((log, index) => {
+            const targetUrl = getAuditTargetRoute(log);
+            const hasTarget = Boolean(log?.targetId && targetUrl !== '/admin/audit-logs');
+            return (
+              <Card
+                key={`${log?.timestamp || 'ts'}-${log?.action || 'act'}-${index}`}
+                onClick={hasTarget ? () => navigate(targetUrl) : undefined}
+                tabIndex={hasTarget ? 0 : undefined}
+                onKeyDown={
+                  hasTarget
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          navigate(targetUrl);
+                        }
+                      }
+                    : undefined
+                }
+                className={`p-4 sm:p-5 ${
+                  hasTarget
+                    ? 'cursor-pointer transition-colors hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]'
+                    : ''
+                }`}
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={getAuditActionVariant(log?.action)}>
+                        {log?.action || 'EVENT'}
+                      </Badge>
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[#64748B]">
+                        <User className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="break-all font-medium text-[#0F172A]">
+                          {log?.actor || 'System'}
+                        </span>
                       </span>
-                    </span>
+                    </div>
+
+                    <p className="break-words text-sm font-semibold text-[#0F172A]">
+                      {log?.subject || 'Platform event'}
+                    </p>
+                    {log?.details ? (
+                      <p className="break-words text-sm text-[#64748B]">{log.details}</p>
+                    ) : null}
                   </div>
 
-                  <p className="break-words text-sm font-semibold text-[#0F172A]">
-                    {log?.subject || 'Platform event'}
-                  </p>
-                  {log?.details ? (
-                    <p className="break-words text-sm text-[#64748B]">{log.details}</p>
-                  ) : null}
+                  <div className="flex shrink-0 items-center gap-1.5 text-xs text-[#64748B]">
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{formatDateTime(log?.timestamp)}</span>
+                  </div>
                 </div>
-
-                <div className="flex shrink-0 items-center gap-1.5 text-xs text-[#64748B]">
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{formatDateTime(log?.timestamp)}</span>
-                </div>
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
 

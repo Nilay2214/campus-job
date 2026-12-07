@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Briefcase, Download, MapPin, Search } from 'lucide-react';
+import { Briefcase, ClipboardCheck, Download, MapPin, Search, X } from 'lucide-react';
 import adminService from '../../services/adminService';
 import Pagination from '../../components/jobs/Pagination';
 import Alert from '../../components/ui/Alert';
@@ -19,6 +19,11 @@ import {
   getJobStatusMeta,
   triggerBlobDownload,
 } from '../../utils/adminDashboardUtils';
+import {
+  getApplicationsListRoute,
+  getCompanyDetailRoute,
+  getJobDetailRoute,
+} from '../../utils/adminNavigation';
 
 const VALID_STATUSES = ['ACTIVE', 'CLOSED', 'DRAFT'];
 const STATUS_OPTIONS = ['', 'ACTIVE', 'CLOSED', 'DRAFT'];
@@ -45,6 +50,11 @@ const AdminJobs = () => {
 
   const companyIdFilter = useMemo(() => {
     const raw = searchParams.get('companyId');
+    return raw && /^\d+$/.test(raw) ? raw : '';
+  }, [searchParams]);
+
+  const recruiterIdFilter = useMemo(() => {
+    const raw = searchParams.get('recruiterId');
     return raw && /^\d+$/.test(raw) ? raw : '';
   }, [searchParams]);
 
@@ -78,6 +88,10 @@ const AdminJobs = () => {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    setPage(0);
+  }, [statusFilter, employmentTypeFilter, companyIdFilter, recruiterIdFilter]);
+
   const loadJobs = useCallback(async () => {
     const seq = ++seqRef.current;
     setLoading(true);
@@ -92,6 +106,7 @@ const AdminJobs = () => {
       if (statusFilter) params.status = statusFilter;
       if (employmentTypeFilter) params.employmentType = employmentTypeFilter;
       if (companyIdFilter) params.companyId = companyIdFilter;
+      if (recruiterIdFilter) params.recruiterId = recruiterIdFilter;
       if (appliedSearch) params.search = appliedSearch;
 
       const data = await adminService.getAdminJobs(params);
@@ -109,14 +124,24 @@ const AdminJobs = () => {
         setLoading(false);
       }
     }
-  }, [page, pageSize, sortBy, sortDirection, statusFilter, employmentTypeFilter, companyIdFilter, appliedSearch]);
+  }, [
+    page,
+    pageSize,
+    sortBy,
+    sortDirection,
+    statusFilter,
+    employmentTypeFilter,
+    companyIdFilter,
+    recruiterIdFilter,
+    appliedSearch,
+  ]);
 
   useEffect(() => {
     loadJobs();
   }, [loadJobs]);
 
   const updateFilters = useCallback(
-    ({ status, employmentType, clearAll = false }) => {
+    ({ status, employmentType, companyId, recruiterId, clearAll = false }) => {
       if (clearAll) {
         setSearchInput('');
         setAppliedSearch('');
@@ -135,6 +160,8 @@ const AdminJobs = () => {
         if (val) next.set('employmentType', val);
         else next.delete('employmentType');
       }
+      if (companyId === '') next.delete('companyId');
+      if (recruiterId === '') next.delete('recruiterId');
       setSearchParams(next);
       setPage(0);
     },
@@ -149,6 +176,7 @@ const AdminJobs = () => {
       if (statusFilter) params.status = statusFilter;
       if (employmentTypeFilter) params.employmentType = employmentTypeFilter;
       if (companyIdFilter) params.companyId = companyIdFilter;
+      if (recruiterIdFilter) params.recruiterId = recruiterIdFilter;
       if (appliedSearch) params.search = appliedSearch;
       const blob = await adminService.exportJobsCsv(params);
       triggerBlobDownload(blob, `campusjobs-jobs-${new Date().toISOString().slice(0, 10)}.csv`);
@@ -160,6 +188,10 @@ const AdminJobs = () => {
       if (mountedRef.current) setExporting(false);
     }
   };
+
+  const heading = statusFilter
+    ? `${statusFilter.charAt(0) + statusFilter.slice(1).toLowerCase()} Jobs`
+    : 'All Jobs';
 
   if (loading && jobsPage.content.length === 0 && !error) {
     return (
@@ -183,17 +215,43 @@ const AdminJobs = () => {
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
               <Briefcase className="h-4 w-4" aria-hidden="true" />
             </span>
-            <Badge variant="neutral">{jobsPage.totalElements} Jobs</Badge>
+            <Link
+              to="/admin/jobs"
+              onClick={() => updateFilters({ clearAll: true })}
+              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <Badge variant="neutral">{jobsPage.totalElements} Jobs</Badge>
+            </Link>
             {statusFilter ? <Badge variant="information">Status: {statusFilter}</Badge> : null}
             {employmentTypeFilter ? (
               <Badge variant="neutral">{formatEmploymentType(employmentTypeFilter)}</Badge>
             ) : null}
+            {companyIdFilter ? (
+              <button
+                type="button"
+                onClick={() => updateFilters({ companyId: '' })}
+                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB]"
+              >
+                <span>Company #{companyIdFilter}</span>
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
+            {recruiterIdFilter ? (
+              <button
+                type="button"
+                onClick={() => updateFilters({ recruiterId: '' })}
+                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#2563EB]"
+              >
+                <span>Recruiter #{recruiterIdFilter}</span>
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            Manage Jobs
+            {heading}
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Inspect all platform job listings across active, closed, and draft statuses. Click any row for full job and applicant details.
+            Inspect all platform job listings across active, closed, and draft statuses. Click any row for job details or application counts.
           </p>
         </div>
 
@@ -213,11 +271,7 @@ const AdminJobs = () => {
         <Alert
           variant="danger"
           title="Unable to load jobs"
-          action={
-            <Button variant="outline" size="sm" onClick={loadJobs}>
-              Retry
-            </Button>
-          }
+          action={<Button variant="outline" size="sm" onClick={loadJobs}>Retry</Button>}
         >
           {error}
         </Alert>
@@ -297,7 +351,7 @@ const AdminJobs = () => {
             })}
           </div>
 
-          {statusFilter || employmentTypeFilter || companyIdFilter || appliedSearch ? (
+          {statusFilter || employmentTypeFilter || companyIdFilter || recruiterIdFilter || appliedSearch ? (
             <Button variant="ghost" size="sm" onClick={() => updateFilters({ clearAll: true })}>
               Clear Filters
             </Button>
@@ -320,24 +374,31 @@ const AdminJobs = () => {
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-                    <th className="px-5 py-3.5">Role</th>
+                    <th className="px-5 py-3.5">Role &amp; Salary</th>
                     <th className="px-4 py-3.5">Company</th>
-                    <th className="px-4 py-3.5">Location</th>
+                    <th className="px-4 py-3.5">Location &amp; Exp</th>
                     <th className="px-4 py-3.5">Type</th>
                     <th className="px-4 py-3.5">Status</th>
                     <th className="px-4 py-3.5 text-right">Applications</th>
-                    <th className="px-5 py-3.5 text-right">Deadline</th>
+                    <th className="px-5 py-3.5 text-right">Posted / Deadline</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {jobsPage.content.map((job) => {
                     const statusMeta = getJobStatusMeta(job.status);
-                    const detailUrl = `/admin/jobs/${job.id}`;
+                    const detailUrl = getJobDetailRoute(job.id);
                     return (
                       <tr
                         key={job.id}
+                        tabIndex={0}
                         onClick={() => navigate(detailUrl)}
-                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            navigate(detailUrl);
+                          }
+                        }}
+                        className="cursor-pointer transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB]"
                       >
                         <td className="px-5 py-4">
                           <button
@@ -361,7 +422,7 @@ const AdminJobs = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                navigate(`/admin/companies/${job.companyId}`);
+                                navigate(getCompanyDetailRoute(job.companyId));
                               }}
                               className="font-medium text-[#2563EB] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                             >
@@ -371,18 +432,33 @@ const AdminJobs = () => {
                             job.companyName || '—'
                           )}
                         </td>
-                        <td className="px-4 py-4 text-xs text-[#64748B]">{job.location || '—'}</td>
+                        <td className="px-4 py-4 text-xs">
+                          <p className="text-[#0F172A]">{job.location || '—'}</p>
+                          <p className="text-[#64748B]">{job.experience ? `Exp: ${job.experience}` : '—'}</p>
+                        </td>
                         <td className="px-4 py-4 text-xs text-[#64748B]">
                           {formatEmploymentType(job.employmentType)}
                         </td>
                         <td className="px-4 py-4">
                           <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
                         </td>
-                        <td className="px-4 py-4 text-right font-semibold tabular-nums text-[#0F172A]">
-                          {job.applicationCount ?? 0}
+                        <td className="px-4 py-4 text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(getApplicationsListRoute({ jobId: job.id }));
+                            }}
+                            aria-label={`View ${job.applicationCount ?? 0} applications for ${job.title}`}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100"
+                          >
+                            <ClipboardCheck className="h-3 w-3" aria-hidden="true" />
+                            <span>{job.applicationCount ?? 0}</span>
+                          </button>
                         </td>
                         <td className="whitespace-nowrap px-5 py-4 text-right text-xs text-[#64748B]">
-                          {formatShortDate(job.deadline)}
+                          <p>{formatShortDate(job.createdAt)}</p>
+                          <p className="text-[11px] text-[#94A3B8]">Due {formatShortDate(job.deadline)}</p>
                         </td>
                       </tr>
                     );
@@ -398,7 +474,7 @@ const AdminJobs = () => {
               return (
                 <Card
                   key={job.id}
-                  onClick={() => navigate(`/admin/jobs/${job.id}`)}
+                  onClick={() => navigate(getJobDetailRoute(job.id))}
                   className="cursor-pointer p-4 transition-colors hover:border-slate-300"
                 >
                   <div className="flex items-start justify-between gap-2">

@@ -15,6 +15,11 @@ export const getAdminUsers = async (params = {}) => {
   return res.data;
 };
 
+export const getAdminUsersPaged = async (params = {}) => {
+  const res = await api.get('/api/admin/users/paged', { params });
+  return res.data;
+};
+
 export const getAdminUserDetail = async (id) => {
   const res = await api.get(`/api/admin/users/${id}`);
   return res.data;
@@ -32,6 +37,11 @@ export const updateUserStatus = async (id, enabled) => {
 
 export const getAdminCompanies = async (params = {}) => {
   const res = await api.get('/api/admin/companies', { params });
+  return res.data;
+};
+
+export const getAdminCompaniesPaged = async (params = {}) => {
+  const res = await api.get('/api/admin/companies/paged', { params });
   return res.data;
 };
 
@@ -103,10 +113,12 @@ export const getAdminAuditLogs = async () => {
 const adminService = {
   getDashboardStats,
   getAdminUsers,
+  getAdminUsersPaged,
   getAdminUserDetail,
   exportUsersCsv,
   updateUserStatus,
   getAdminCompanies,
+  getAdminCompaniesPaged,
   getAdminCompanyDetail,
   exportCompaniesCsv,
   getAdminJobs,

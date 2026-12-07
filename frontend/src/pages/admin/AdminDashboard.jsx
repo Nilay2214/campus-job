@@ -37,6 +37,7 @@ import {
   getAuditActionVariant,
   getGreetingByHour,
 } from '../../utils/adminDashboardUtils';
+import { getAuditTargetRoute } from '../../utils/adminNavigation';
 
 const QUICK_ACTIONS = [
   {
@@ -380,8 +381,8 @@ const AdminDashboard = () => {
               {recentLogs.map((log, i) => (
                 <Link
                   key={`${log.timestamp}-${i}`}
-                  to="/admin/audit-logs"
-                  aria-label={`View audit log entry: ${log.action} by ${log.actor || 'system'}`}
+                  to={getAuditTargetRoute(log)}
+                  aria-label={`Inspect ${log.subject || log.action} by ${log.actor || 'system'}`}
                   className="flex flex-col gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 transition-all duration-150 hover:border-slate-300 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">

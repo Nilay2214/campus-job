@@ -314,6 +314,12 @@ const MyApplications = () => {
                           </Badge>
                         </div>
 
+                        {app.isPractice ? (
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-[8px] border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
+                            <span>Practice application — not an actual recruitment process</span>
+                          </div>
+                        ) : null}
+
                         <div className="mt-4 grid grid-cols-1 gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#64748B] sm:grid-cols-2">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

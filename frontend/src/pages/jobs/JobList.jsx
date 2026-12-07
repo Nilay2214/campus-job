@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { Briefcase, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import jobService from '../../services/jobService';
 import companyService from '../../services/companyService';
 import applicationService from '../../services/applicationService';
+import studentProfileService from '../../services/studentProfileService';
 import { useAuth } from '../../context/AuthContext';
 import SearchBar from '../../components/jobs/SearchBar';
 import FilterSidebar from '../../components/jobs/FilterSidebar';
@@ -65,6 +66,8 @@ const JobList = () => {
   const [companies, setCompanies] = useState([]);
   const [appliedJobIds, setAppliedJobIds] = useState(() => new Set());
   const [applyingJobId, setApplyingJobId] = useState(null);
+  const [profileNeedsResume, setProfileNeedsResume] = useState(false);
+  const [practiceConfirmJob, setPracticeConfirmJob] = useState(null);
 
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
@@ -92,15 +95,26 @@ const JobList = () => {
     if (isStudent) {
       (async () => {
         try {
-          const data = await applicationService.getMyApplications();
+          const [appsRes, profileRes] = await Promise.allSettled([
+            applicationService.getMyApplications(),
+            studentProfileService.getProfile(),
+          ]);
           if (cancelled) return;
-          const list = Array.isArray(data) ? data : data?.content ?? data?.items ?? [];
-          const ids = new Set();
-          for (const app of list) {
-            const jid = app?.jobId ?? app?.job?.id;
-            if (jid != null) ids.add(String(jid));
+          if (appsRes.status === 'fulfilled') {
+            const data = appsRes.value;
+            const list = Array.isArray(data) ? data : data?.content ?? data?.items ?? [];
+            const ids = new Set();
+            for (const app of list) {
+              const jid = app?.jobId ?? app?.job?.id;
+              if (jid != null) ids.add(String(jid));
+            }
+            setAppliedJobIds(ids);
           }
-          setAppliedJobIds(ids);
+          if (profileRes.status === 'fulfilled') {
+            const p = profileRes.value;
+            const missingResume = !String(p?.resumeUrl ?? '').trim();
+            setProfileNeedsResume(missingResume);
+          }
         } catch {
           // Non-fatal: individual job detail still validates duplicates
         }
@@ -216,19 +230,24 @@ const JobList = () => {
     [navigate]
   );
 
-  const handleApply = useCallback(
+  const submitApplication = useCallback(
     async (jobId) => {
       if (!isStudent || !jobId || applyingJobId) return;
       setApplyingJobId(jobId);
       try {
-        await applicationService.applyToJob(jobId);
+        const created = await applicationService.applyToJob(jobId);
         if (!mountedRef.current) return;
         setAppliedJobIds((prev) => {
           const next = new Set(prev);
           next.add(String(jobId));
           return next;
         });
-        toast.success('Application submitted successfully!');
+        setPracticeConfirmJob(null);
+        toast.success(
+          created?.practiceApplication
+            ? 'Practice application recorded in My Applications.'
+            : 'Application submitted successfully!'
+        );
       } catch (e) {
         if (e?.status !== 401) {
           toast.error(extractSectionError(e, 'Failed to apply for this job'));
@@ -240,6 +259,20 @@ const JobList = () => {
       }
     },
     [isStudent, applyingJobId]
+  );
+
+  const handleApply = useCallback(
+    (jobId) => {
+      if (!isStudent || !jobId || applyingJobId) return;
+      const targetJob = (jobsPage?.content ?? []).find((j) => String(j?.id) === String(jobId));
+      const isPractice = Boolean(targetJob?.demoData || targetJob?.company?.demoData);
+      if (isPractice) {
+        setPracticeConfirmJob(targetJob);
+        return;
+      }
+      submitApplication(jobId);
+    },
+    [isStudent, applyingJobId, jobsPage, submitApplication]
   );
 
   const jobs = jobsPage?.content ?? [];
@@ -343,6 +376,20 @@ const JobList = () => {
 
         {/* Search, Sort, Results */}
         <div className="min-w-0 space-y-6 lg:order-1 lg:col-span-8">
+          {isStudent && profileNeedsResume ? (
+            <Alert variant="info" title="Complete your student profile & resume">
+              Upload your PDF resume and complete your academic details in{' '}
+              <Link to="/profile/resume" className="font-semibold underline">
+                Upload Resume
+              </Link>{' '}
+              or{' '}
+              <Link to="/profile" className="font-semibold underline">
+                My Profile
+              </Link>{' '}
+              before submitting applications.
+            </Alert>
+          ) : null}
+
           <Card className="p-5">
             <SearchBar
               title={title}
@@ -485,6 +532,51 @@ const JobList = () => {
           )}
         </div>
       </div>
+
+      {practiceConfirmJob ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="practice-apply-title"
+        >
+          <Card className="w-full max-w-md p-6 shadow-xl">
+            <h2 id="practice-apply-title" className="text-lg font-semibold text-[#0F172A]">
+              Submit Practice Application?
+            </h2>
+            <p className="mt-2 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+              Practice listing — not an actual vacancy
+            </p>
+            <p className="mt-3 text-sm leading-6 text-[#64748B]">
+              You are applying to{' '}
+              <span className="font-semibold text-[#0F172A]">{practiceConfirmJob.title}</span> at{' '}
+              <span className="font-semibold text-[#0F172A]">
+                {practiceConfirmJob?.company?.name ?? 'Fictional Employer'}
+              </span>
+              . This is a fictional demonstration listing for practice tracking in My Applications; no real company or recruiter will be contacted.
+            </p>
+            <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPracticeConfirmJob(null)}
+                disabled={Boolean(applyingJobId)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                loading={Boolean(applyingJobId)}
+                disabled={Boolean(applyingJobId)}
+                onClick={() => submitApplication(practiceConfirmJob.id)}
+              >
+                {applyingJobId ? 'Submitting...' : 'Submit Practice Application'}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      ) : null}
     </div>
   );
 };

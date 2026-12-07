@@ -28,11 +28,11 @@ const SearchBar = ({
           id="job-title"
           name="title"
           type="text"
-          label="Job Title"
+          label="Keyword or Role"
           value={title ?? ''}
           onChange={(e) => onTitleChange?.(e?.target?.value)}
-          placeholder="Search by role or keyword (e.g. Software Engineer)"
-          aria-label="Job Title"
+          placeholder="Search title, description, company, or skills (e.g. Java, Sahyadri)"
+          aria-label="Search jobs by keyword, role, company, or skills"
           leftIcon={<Search className="h-4 w-4" />}
         />
 

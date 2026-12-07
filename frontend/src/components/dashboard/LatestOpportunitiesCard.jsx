@@ -98,6 +98,9 @@ const LatestOpportunitiesCard = ({
                       <h3 className="text-sm font-semibold text-[#0F172A] sm:text-base">
                         {job?.title ?? 'Untitled Position'}
                       </h3>
+                      {(job?.demoData || job?.company?.demoData) ? (
+                        <Badge variant="neutral">Practice listing — not an actual vacancy</Badge>
+                      ) : null}
                       {alreadyApplied ? (
                         <Badge variant="success">
                           <CheckCircle2 className="h-3 w-3" aria-hidden="true" />

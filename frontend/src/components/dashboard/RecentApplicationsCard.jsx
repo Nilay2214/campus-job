@@ -121,7 +121,10 @@ const RecentApplicationsCard = ({
                 {recentList.map((app) => (
                   <tr key={app.id ?? `${app.jobId}-${app.title}`} className="hover:bg-[#F8FAFC]">
                     <td className="py-3.5 pr-4">
-                      <p className="font-medium text-[#0F172A]">{app.title}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-medium text-[#0F172A]">{app.title}</p>
+                        {app.isPractice ? <Badge variant="neutral">Practice</Badge> : null}
+                      </div>
                       <p className="mt-0.5 text-xs text-[#64748B]">{app.companyName}</p>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[#64748B]">
@@ -156,7 +159,10 @@ const RecentApplicationsCard = ({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[#0F172A]">{app.title}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-semibold text-[#0F172A]">{app.title}</p>
+                      {app.isPractice ? <Badge variant="neutral">Practice</Badge> : null}
+                    </div>
                     <p className="mt-0.5 truncate text-xs text-[#64748B]">{app.companyName}</p>
                   </div>
                   <ApplicationStatusBadge status={app.status} />

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import jobService from '../../services/jobService';
 import applicationService, { applyToJob } from '../../services/applicationService';
+import studentProfileService from '../../services/studentProfileService';
 import { useAuth } from '../../context/AuthContext';
 import Alert from '../../components/ui/Alert';
 import Badge from '../../components/ui/Badge';
@@ -60,6 +61,7 @@ const JobDetails = () => {
   const [job, setJob] = useState(null);
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [profileNeedsResume, setProfileNeedsResume] = useState(false);
 
   const mountedRef = useRef(true);
   const seqRef = useRef(0);
@@ -78,9 +80,10 @@ const JobDetails = () => {
     setError('');
 
     try {
-      const [jobResult, appsResult] = await Promise.allSettled([
+      const [jobResult, appsResult, profileResult] = await Promise.allSettled([
         jobService.getJobById(jobId),
         isStudent ? applicationService.getMyApplications() : Promise.resolve([]),
+        isStudent ? studentProfileService.getProfile() : Promise.resolve(null),
       ]);
 
       if (!mountedRef.current || seqRef.current !== seq) return;
@@ -105,6 +108,10 @@ const JobDetails = () => {
         );
         setApplied(hasApplied);
       }
+
+      if (profileResult.status === 'fulfilled' && profileResult.value) {
+        setProfileNeedsResume(!String(profileResult.value?.resumeUrl ?? '').trim());
+      }
     } finally {
       if (mountedRef.current && seqRef.current === seq) {
         setLoading(false);
@@ -118,6 +125,7 @@ const JobDetails = () => {
 
   const status = String(job?.status ?? '').trim().toUpperCase() || 'ACTIVE';
   const isActive = status === 'ACTIVE';
+  const isPractice = Boolean(job?.demoData || job?.company?.demoData);
   const requiredSkills = useMemo(() => parseSkillsList(job?.requiredSkills), [job?.requiredSkills]);
   const salaryText = formatSalaryRange(job?.salaryMin, job?.salaryMax) || 'Not disclosed';
   const companyName = job?.company?.name ?? 'Company';
@@ -137,9 +145,13 @@ const JobDetails = () => {
     if (applyDisabled || !job?.id) return;
     setApplying(true);
     try {
-      await applyToJob(job.id);
+      const created = await applyToJob(job.id);
       if (!mountedRef.current) return;
-      toast.success('Applied successfully');
+      toast.success(
+        created?.practiceApplication || isPractice
+          ? 'Practice application recorded in My Applications'
+          : 'Applied successfully'
+      );
       setApplied(true);
     } catch (e) {
       if (e?.status !== 401) {
@@ -217,8 +229,8 @@ const JobDetails = () => {
                   </h1>
 
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {(job?.demoData || job?.company?.demoData) ? (
-                      <Badge variant="neutral">Demo Listing</Badge>
+                    {isPractice ? (
+                      <Badge variant="warning">Practice listing — not an actual vacancy</Badge>
                     ) : null}
                     {job?.employmentType ? (
                       <Badge variant="information">{job.employmentType}</Badge>
@@ -302,7 +314,9 @@ const JobDetails = () => {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-base font-semibold text-[#0F172A]">About {companyName}</h2>
-                      {job.company.demoData ? <Badge variant="neutral">Demo Company</Badge> : null}
+                      {job.company.demoData ? (
+                        <Badge variant="neutral">Fictional practice employer</Badge>
+                      ) : null}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#64748B]">
                       {job.company.industry ? <span>{job.company.industry}</span> : null}
@@ -366,9 +380,34 @@ const JobDetails = () => {
 
               {canApply ? (
                 <div className="mt-5 space-y-3">
+                  {profileNeedsResume && !applied ? (
+                    <Alert variant="info">
+                      Upload a PDF resume in{' '}
+                      <Link to="/profile/resume" className="font-semibold underline">
+                        Upload Resume
+                      </Link>{' '}
+                      or update{' '}
+                      <Link to="/profile" className="font-semibold underline">
+                        My Profile
+                      </Link>{' '}
+                      to strengthen your application.
+                    </Alert>
+                  ) : null}
+
+                  {isPractice && !applied ? (
+                    <div className="rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                      <p className="font-semibold">Practice listing — not an actual vacancy</p>
+                      <p className="mt-0.5">
+                        Submitting saves a simulated practice application in My Applications and will not notify an external employer.
+                      </p>
+                    </div>
+                  ) : null}
+
                   {applied ? (
                     <Alert variant="success">
-                      You have applied to this role. Track updates in{' '}
+                      {isPractice
+                        ? 'Your practice application is saved cleanly in '
+                        : 'You have applied to this role. Track updates in '}
                       <Link to="/applications" className="font-semibold underline">
                         My Applications
                       </Link>

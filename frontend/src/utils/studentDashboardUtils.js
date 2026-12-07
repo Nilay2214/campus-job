@@ -80,6 +80,7 @@ export const normalizeApplicationRecord = (app) => {
     salaryMin: app?.jobSalaryMin ?? job?.salaryMin ?? app?.salaryMin ?? null,
     salaryMax: app?.jobSalaryMax ?? job?.salaryMax ?? app?.salaryMax ?? null,
     appliedAt: app?.appliedAt ?? app?.appliedDate ?? app?.createdAt ?? app?.applied_on ?? null,
+    isPractice: Boolean(app?.practiceApplication || app?.demoData || job?.demoData || company?.demoData),
   };
 };
 

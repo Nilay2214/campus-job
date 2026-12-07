@@ -39,6 +39,7 @@ const JobCard = ({
 
   const status = String(job?.status ?? 'ACTIVE').trim().toUpperCase();
   const isActive = status === 'ACTIVE';
+  const isPractice = Boolean(job?.demoData || job?.company?.demoData);
   const isApplyDisabled = !isActive || loading || applying || isApplied;
 
   return (
@@ -75,12 +76,15 @@ const JobCard = ({
           ) : null}
         </header>
 
+        {isPractice ? (
+          <div className="mt-3 rounded-[8px] border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
+            Practice listing — not an actual vacancy
+          </div>
+        ) : null}
+
         {/* Badges */}
-        {(job?.employmentType || job?.workMode || job?.experience || job?.demoData || job?.company?.demoData) ? (
+        {(job?.employmentType || job?.workMode || job?.experience) ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {(job?.demoData || job?.company?.demoData) ? (
-              <Badge variant="neutral">Demo</Badge>
-            ) : null}
             {job?.employmentType ? (
               <Badge variant="information">{job.employmentType}</Badge>
             ) : null}

@@ -249,6 +249,11 @@ const AdminDashboard = () => {
       value: stats?.demoSelectedPlacements ?? 0,
       to: '/admin/reports',
     },
+    {
+      label: 'Practice Apps',
+      value: stats?.practiceApplications ?? 0,
+      to: '/admin/audit-logs',
+    },
   ];
 
   if (loading) {
@@ -402,7 +407,7 @@ const AdminDashboard = () => {
           </div>
         ) : null}
 
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           {demoMetrics.map((m) => (
             <Link
               key={m.label}

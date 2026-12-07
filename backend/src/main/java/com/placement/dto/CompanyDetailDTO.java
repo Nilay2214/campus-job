@@ -18,5 +18,7 @@ public class CompanyDetailDTO {
     private String location;
     private String description;
     private String logo;
+    private String companySize;
+    private boolean demoData;
     private LocalDateTime createdAt;
 }

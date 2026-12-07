@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 public class ApplicationDTO {
     private Long id;
     private String status;
+    private boolean demoData;
     private LocalDateTime appliedAt;
 
     // Job snapshot

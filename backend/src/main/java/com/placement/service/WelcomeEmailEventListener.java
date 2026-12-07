@@ -23,6 +23,7 @@ public class WelcomeEmailEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(WelcomeEmailEventListener.class);
     public static final String SYNTHETIC_PHONE_EMAIL_DOMAIN = "@phone.campusjob.local";
+    public static final String DEMO_EMAIL_DOMAIN = "@demo.campusjobs.invalid";
 
     private final EmailService emailService;
     private final EmailTemplateService emailTemplateService;
@@ -113,7 +114,9 @@ public class WelcomeEmailEventListener {
         if (email == null || email.isBlank()) {
             return false;
         }
-        return !email.trim().toLowerCase().endsWith(SYNTHETIC_PHONE_EMAIL_DOMAIN);
+        String normalized = email.trim().toLowerCase();
+        return !normalized.endsWith(SYNTHETIC_PHONE_EMAIL_DOMAIN)
+                && !normalized.endsWith(DEMO_EMAIL_DOMAIN);
     }
 
     public static String toRoleLabel(User.Role role) {

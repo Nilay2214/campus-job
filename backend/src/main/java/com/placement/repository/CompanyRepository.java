@@ -3,9 +3,12 @@ package com.placement.repository;
 import com.placement.entity.Company;
 import com.placement.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,4 +24,11 @@ public interface CompanyRepository extends JpaRepository<Company, Long> {
      */
     @Query("select j.company.id, count(j) from Job j where j.company is not null group by j.company.id")
     List<Object[]> countJobsPerCompany();
+
+    List<Company> findByNameIn(Collection<String> names);
+    long countByDemoDataTrue();
+
+    @Modifying
+    @Query("DELETE FROM Company c WHERE c.demoData = true AND c.demoBatchId = :batchId")
+    int deleteDemoBatch(@Param("batchId") String batchId);
 }

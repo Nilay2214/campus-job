@@ -16,6 +16,7 @@ public class AppUserDetails extends org.springframework.security.core.userdetail
 
     private final int tokenVersion;
     private final boolean phoneOnboardingRequired;
+    private final boolean demoData;
 
     public AppUserDetails(
             String username,
@@ -23,7 +24,7 @@ public class AppUserDetails extends org.springframework.security.core.userdetail
             boolean enabled,
             int tokenVersion,
             Collection<? extends GrantedAuthority> authorities) {
-        this(username, password, enabled, tokenVersion, false, authorities);
+        this(username, password, enabled, tokenVersion, false, false, authorities);
     }
 
     public AppUserDetails(
@@ -33,9 +34,21 @@ public class AppUserDetails extends org.springframework.security.core.userdetail
             int tokenVersion,
             boolean phoneOnboardingRequired,
             Collection<? extends GrantedAuthority> authorities) {
-        super(username, password, enabled, true, true, true, authorities);
+        this(username, password, enabled, tokenVersion, phoneOnboardingRequired, false, authorities);
+    }
+
+    public AppUserDetails(
+            String username,
+            String password,
+            boolean enabled,
+            int tokenVersion,
+            boolean phoneOnboardingRequired,
+            boolean demoData,
+            Collection<? extends GrantedAuthority> authorities) {
+        super(username, password, enabled && !demoData, true, true, !demoData, authorities);
         this.tokenVersion = Math.max(0, tokenVersion);
         this.phoneOnboardingRequired = phoneOnboardingRequired;
+        this.demoData = demoData;
     }
 
     public int getTokenVersion() {
@@ -44,6 +57,10 @@ public class AppUserDetails extends org.springframework.security.core.userdetail
 
     public boolean isPhoneOnboardingRequired() {
         return phoneOnboardingRequired;
+    }
+
+    public boolean isDemoData() {
+        return demoData;
     }
 
     public static AppUserDetails from(User user) {
@@ -57,6 +74,7 @@ public class AppUserDetails extends org.springframework.security.core.userdetail
                 user.isEnabled(),
                 version,
                 user.isPhoneOnboardingRequired(),
+                user.isDemoData(),
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
         );
     }

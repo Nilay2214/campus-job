@@ -25,6 +25,7 @@ public class JobDetailDTO {
     private String experience;
     private LocalDateTime deadline;
     private String status;
+    private boolean demoData;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private CompanyDetailDTO company;

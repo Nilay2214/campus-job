@@ -215,6 +215,7 @@ public void deleteJob(Long jobId) {
                     .experience(j.getExperience())
 .deadline(j.getDeadline())
                     .status(j.getStatus())
+                    .demoData(j.isDemoData())
                     .createdAt(j.getCreatedAt())
                     .company(mapperService.companyToDTO(j.getCompany()))
                     .build());

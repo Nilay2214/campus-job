@@ -22,4 +22,5 @@ public class AdminAuditLogDTO {
     private String actor;
     private String subject;
     private String details;
+    private boolean demoData;
 }

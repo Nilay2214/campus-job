@@ -41,6 +41,15 @@ public class StudentProfile {
     private String portfolioUrl;
     private String address;
     private String aboutMe;
+    private String collegeName;
+    private String preferredRole;
+
+    @Column(name = "is_demo_data", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean demoData = false;
+
+    @Column(name = "demo_batch_id", length = 64)
+    private String demoBatchId;
 
     @Override
     public final boolean equals(Object o) {

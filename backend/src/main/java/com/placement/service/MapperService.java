@@ -36,6 +36,7 @@ public class MapperService {
             .experience(job.getExperience())
             .deadline(job.getDeadline())
             .status(job.getStatus())
+            .demoData(job.isDemoData())
             .createdAt(job.getCreatedAt())
             .company(companyToDTO(job.getCompany()))
             .build();
@@ -60,6 +61,7 @@ public class MapperService {
             .experience(job.getExperience())
             .deadline(job.getDeadline())
             .status(job.getStatus())
+            .demoData(job.isDemoData())
             .createdAt(job.getCreatedAt())
             .updatedAt(job.getUpdatedAt())
             .company(companyToDetailDTO(job.getCompany()))
@@ -76,6 +78,7 @@ public class MapperService {
             .name(company.getName())
             .logo(company.getLogo())
             .location(company.getLocation())
+            .demoData(company.isDemoData())
             .build();
     }
 
@@ -92,6 +95,8 @@ public CompanyDetailDTO companyToDetailDTO(Company company) {
             .location(company.getLocation())
             .description(company.getDescription())
             .logo(company.getLogo())
+            .companySize(company.getCompanySize())
+            .demoData(company.isDemoData())
             .createdAt(company.getCreatedAt())
             .build();
     }
@@ -109,6 +114,8 @@ public CompanyDetailDTO companyToDetailDTO(Company company) {
             .location(company.getLocation())
             .description(company.getDescription())
             .logo(company.getLogo())
+            .companySize(company.getCompanySize())
+            .demoData(company.isDemoData())
             .createdAt(company.getCreatedAt())
             .recruiterEmail(company.getRecruiter() != null ? company.getRecruiter().getEmail() : null)
             .build();
@@ -144,6 +151,7 @@ if (recruiter != null) {
         return ApplicationDTO.builder()
             .id(application.getId())
             .status(application.getStatus())
+            .demoData(application.isDemoData())
             .appliedAt(application.getAppliedAt())
             // Job snapshot
             .jobId(job != null ? job.getId() : null)

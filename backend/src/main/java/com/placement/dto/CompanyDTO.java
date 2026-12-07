@@ -14,4 +14,5 @@ public class CompanyDTO {
     private String name;
     private String logo;
     private String location;
+    private boolean demoData;
 }

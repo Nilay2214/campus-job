@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -66,16 +67,18 @@ public class AdminController {
 
     @GetMapping("/analytics")
     @Operation(summary = "Platform analytics",
-            description = "Returns aggregated analytics for charts on the admin analytics page.")
-    public ResponseEntity<AdminAnalyticsDTO> getAnalytics() {
-        return ResponseEntity.ok(adminService.getAnalytics());
+            description = "Returns aggregated analytics for charts on the admin analytics page. Excludes demo data by default.")
+    public ResponseEntity<AdminAnalyticsDTO> getAnalytics(
+            @RequestParam(defaultValue = "false") boolean includeDemo) {
+        return ResponseEntity.ok(adminService.getAnalytics(includeDemo));
     }
 
     @GetMapping("/reports")
     @Operation(summary = "Platform reports",
-            description = "Returns aggregated report summaries with top jobs and companies.")
-    public ResponseEntity<AdminReportDTO> getReport() {
-        return ResponseEntity.ok(adminService.getReport());
+            description = "Returns aggregated report summaries with top jobs and companies. Excludes demo data by default.")
+    public ResponseEntity<AdminReportDTO> getReport(
+            @RequestParam(defaultValue = "false") boolean includeDemo) {
+        return ResponseEntity.ok(adminService.getReport(includeDemo));
     }
 
     @GetMapping("/audit-logs")

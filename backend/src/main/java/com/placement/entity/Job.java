@@ -80,6 +80,13 @@ public class Job {
     @JoinColumn(name = "recruiter_user_id")
     private User recruiter;
 
+    @Column(name = "is_demo_data", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean demoData = false;
+
+    @Column(name = "demo_batch_id", length = 64)
+    private String demoBatchId;
+
     @PreUpdate
     protected void onUpdate() {
         updatedAt = LocalDateTime.now();

@@ -39,6 +39,13 @@ public class Application {
     @Builder.Default
     private LocalDateTime appliedAt = LocalDateTime.now();
 
+    @Column(name = "is_demo_data", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean demoData = false;
+
+    @Column(name = "demo_batch_id", length = 64)
+    private String demoBatchId;
+
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;

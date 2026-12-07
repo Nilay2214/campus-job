@@ -54,6 +54,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 UserDetails userDetails = customUserDetailsService.loadUserByUsername(username);
                 if (userDetails != null
+                        && !(userDetails instanceof AppUserDetails aud && aud.isDemoData())
                         && userDetails.isEnabled()
                         && userDetails.isAccountNonLocked()
                         && userDetails.isAccountNonExpired()

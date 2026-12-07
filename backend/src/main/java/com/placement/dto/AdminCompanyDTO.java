@@ -24,5 +24,8 @@ public class AdminCompanyDTO {
     private String logo;
     private LocalDateTime createdAt;
     private String recruiterEmail;
+    private String companySize;
+    private boolean demoData;
+    private String demoBatchId;
     private long jobCount;
 }

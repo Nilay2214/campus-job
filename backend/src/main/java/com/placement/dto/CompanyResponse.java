@@ -44,4 +44,7 @@ public class CompanyResponse {
 
     @Schema(description = "Email of the recruiter owner, if any")
     private String recruiterEmail;
+
+    private String companySize;
+    private boolean demoData;
 }

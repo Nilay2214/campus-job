@@ -3,8 +3,12 @@ package com.placement.repository;
 import com.placement.entity.Job;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import java.util.List;
 
@@ -42,7 +46,13 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
     // into memory and filtering in Java). Returns only jobs owned by the given recruiter.
     List<Job> findByRecruiter_Id(Long recruiterId);
 
+    @EntityGraph(attributePaths = {"company", "recruiter"})
+    List<Job> findByDemoDataTrueAndDemoBatchId(String demoBatchId);
+    long countByDemoDataTrue();
 
+    @Modifying
+    @Query("DELETE FROM Job j WHERE j.demoData = true AND j.demoBatchId = :batchId")
+    int deleteDemoBatch(@Param("batchId") String batchId);
 }
 
 

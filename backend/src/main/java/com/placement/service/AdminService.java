@@ -44,24 +44,43 @@ public class AdminService {
 
     public AdminDashboardStatsDTO getDashboardStats() {
         List<User> users = userRepository.findAll();
-        long students = users.stream().filter(u -> u.getRole() == User.Role.STUDENT).count();
-        long recruiters = users.stream().filter(u -> u.getRole() == User.Role.RECRUITER).count();
-        long admins = users.stream().filter(u -> u.getRole() == User.Role.ADMIN).count();
-        long companies = companyRepository.count();
-        long jobs = jobRepository.count();
-        long applications = applicationRepository.count();
-
+        List<Company> companiesList = companyRepository.findAll();
+        List<Job> jobsList = jobRepository.findAll();
         List<Application> apps = applicationRepository.findAll();
-        long selected = apps.stream().filter(a -> "SELECTED".equalsIgnoreCase(a.getStatus())).count();
+
+        long genuineStudents = users.stream().filter(u -> !u.isDemoData() && u.getRole() == User.Role.STUDENT).count();
+        long genuineRecruiters = users.stream().filter(u -> !u.isDemoData() && u.getRole() == User.Role.RECRUITER).count();
+        long genuineAdmins = users.stream().filter(u -> !u.isDemoData() && u.getRole() == User.Role.ADMIN).count();
+        long genuineCompanies = companiesList.stream().filter(c -> !c.isDemoData()).count();
+        long genuineJobs = jobsList.stream().filter(j -> !j.isDemoData()).count();
+        long genuineApps = apps.stream().filter(a -> !a.isDemoData()).count();
+        long genuineSelected = apps.stream()
+                .filter(a -> !a.isDemoData() && "SELECTED".equalsIgnoreCase(a.getStatus()))
+                .count();
+
+        long demoStudents = users.stream().filter(u -> u.isDemoData() && u.getRole() == User.Role.STUDENT).count();
+        long demoRecruiters = users.stream().filter(u -> u.isDemoData() && u.getRole() == User.Role.RECRUITER).count();
+        long demoCompanies = companiesList.stream().filter(Company::isDemoData).count();
+        long demoJobs = jobsList.stream().filter(Job::isDemoData).count();
+        long demoApps = apps.stream().filter(Application::isDemoData).count();
+        long demoSelected = apps.stream()
+                .filter(a -> a.isDemoData() && "SELECTED".equalsIgnoreCase(a.getStatus()))
+                .count();
 
         return AdminDashboardStatsDTO.builder()
-                .totalStudents(students)
-                .totalRecruiters(recruiters)
-                .totalAdmins(admins)
-                .totalCompanies(companies)
-                .totalJobs(jobs)
-                .totalApplications(applications)
-                .selectedPlacements(selected)
+                .totalStudents(genuineStudents)
+                .totalRecruiters(genuineRecruiters)
+                .totalAdmins(genuineAdmins)
+                .totalCompanies(genuineCompanies)
+                .totalJobs(genuineJobs)
+                .totalApplications(genuineApps)
+                .selectedPlacements(genuineSelected)
+                .demoStudents(demoStudents)
+                .demoRecruiters(demoRecruiters)
+                .demoCompanies(demoCompanies)
+                .demoJobs(demoJobs)
+                .demoApplications(demoApps)
+                .demoSelectedPlacements(demoSelected)
                 .build();
     }
 
@@ -69,9 +88,12 @@ public List<AdminUserDTO> listUsers() {
         return userRepository.findAll().stream()
                 .map(u -> AdminUserDTO.builder()
                         .id(u.getId())
+                        .fullName(u.getFullName())
                         .email(u.getEmail())
                         .role(u.getRole().name())
                         .enabled(u.isEnabled())
+                        .demoData(u.isDemoData())
+                        .demoBatchId(u.getDemoBatchId())
                         .createdAt(u.getCreatedAt())
                         .build())
                 .collect(Collectors.toList());
@@ -115,9 +137,12 @@ public List<AdminUserDTO> listUsers() {
         // status change is visible in the admin audit trail via the user's updated state.
         return AdminUserDTO.builder()
                 .id(user.getId())
+                .fullName(user.getFullName())
                 .email(user.getEmail())
                 .role(user.getRole().name())
                 .enabled(user.isEnabled())
+                .demoData(user.isDemoData())
+                .demoBatchId(user.getDemoBatchId())
                 .createdAt(user.getCreatedAt())
                 .build();
     }
@@ -141,15 +166,31 @@ public List<AdminCompanyDTO> listCompanies() {
                         .logo(c.getLogo())
                         .createdAt(c.getCreatedAt())
                         .recruiterEmail(c.getRecruiter() != null ? c.getRecruiter().getEmail() : null)
+                        .companySize(c.getCompanySize())
+                        .demoData(c.isDemoData())
+                        .demoBatchId(c.getDemoBatchId())
                         .jobCount(jobCountByCompany.getOrDefault(c.getId(), 0L))
                         .build())
                 .collect(Collectors.toList());
     }
 
     public AdminAnalyticsDTO getAnalytics() {
-        List<Application> apps = applicationRepository.findAll();
-        List<Job> jobs = jobRepository.findAll();
-        List<User> users = userRepository.findAll();
+        return getAnalytics(false);
+    }
+
+    public AdminAnalyticsDTO getAnalytics(boolean includeDemo) {
+        List<Application> apps = applicationRepository.findAll().stream()
+                .filter(a -> includeDemo || !a.isDemoData())
+                .collect(Collectors.toList());
+        List<Job> jobs = jobRepository.findAll().stream()
+                .filter(j -> includeDemo || !j.isDemoData())
+                .collect(Collectors.toList());
+        List<User> users = userRepository.findAll().stream()
+                .filter(u -> includeDemo || !u.isDemoData())
+                .collect(Collectors.toList());
+        List<Company> companies = companyRepository.findAll().stream()
+                .filter(c -> includeDemo || !c.isDemoData())
+                .collect(Collectors.toList());
 
         Map<String, Long> byStatus = apps.stream()
                 .collect(Collectors.groupingBy(
@@ -167,7 +208,7 @@ public List<AdminCompanyDTO> listCompanies() {
         List<AdminAnalyticsDTO.MonthlyCount> userGrowth = monthlyCounts(
                 users.stream().map(User::getCreatedAt).collect(Collectors.toList()));
 
-        List<AdminAnalyticsDTO.CompanyJobs> topCompanies = companyRepository.findAll().stream()
+        List<AdminAnalyticsDTO.CompanyJobs> topCompanies = companies.stream()
                 .map(c -> AdminAnalyticsDTO.CompanyJobs.builder()
                         .companyName(c.getName())
                         .jobCount(jobs.stream().filter(j -> companyId(j) != null && companyId(j).equals(c.getId())).count())
@@ -195,10 +236,22 @@ public List<AdminCompanyDTO> listCompanies() {
     }
 
     public AdminReportDTO getReport() {
-        List<User> users = userRepository.findAll();
-        List<Job> jobs = jobRepository.findAll();
-        List<Application> apps = applicationRepository.findAll();
-        List<Company> companies = companyRepository.findAll();
+        return getReport(false);
+    }
+
+    public AdminReportDTO getReport(boolean includeDemo) {
+        List<User> users = userRepository.findAll().stream()
+                .filter(u -> includeDemo || !u.isDemoData())
+                .collect(Collectors.toList());
+        List<Job> jobs = jobRepository.findAll().stream()
+                .filter(j -> includeDemo || !j.isDemoData())
+                .collect(Collectors.toList());
+        List<Application> apps = applicationRepository.findAll().stream()
+                .filter(a -> includeDemo || !a.isDemoData())
+                .collect(Collectors.toList());
+        List<Company> companies = companyRepository.findAll().stream()
+                .filter(c -> includeDemo || !c.isDemoData())
+                .collect(Collectors.toList());
 
         List<AdminReportDTO.JobRow> topJobs = jobs.stream()
                 .map(j -> AdminReportDTO.JobRow.builder()
@@ -246,7 +299,8 @@ public List<AdminCompanyDTO> listCompanies() {
                 .action("REGISTER")
                 .actor(u.getEmail())
                 .subject("User #" + u.getId())
-                .details("Role: " + u.getRole())
+                .details("Role: " + u.getRole() + (u.isDemoData() ? " [Demo]" : ""))
+                .demoData(u.isDemoData())
                 .build()));
 
         companyRepository.findAll().forEach(c -> logs.add(AdminAuditLogDTO.builder()
@@ -254,7 +308,8 @@ public List<AdminCompanyDTO> listCompanies() {
                 .action("CREATE_COMPANY")
                 .actor(c.getRecruiter() != null ? c.getRecruiter().getEmail() : "system")
                 .subject("Company: " + c.getName())
-                .details("Industry: " + c.getIndustry())
+                .details("Industry: " + c.getIndustry() + (c.isDemoData() ? " [Demo]" : ""))
+                .demoData(c.isDemoData())
                 .build()));
 
         jobRepository.findAll().forEach(j -> logs.add(AdminAuditLogDTO.builder()
@@ -262,7 +317,8 @@ public List<AdminCompanyDTO> listCompanies() {
                 .action("POST_JOB")
                 .actor(j.getRecruiter() != null ? j.getRecruiter().getEmail() : "system")
                 .subject("Job: " + j.getTitle())
-                .details("Status: " + j.getStatus())
+                .details("Status: " + j.getStatus() + (j.isDemoData() ? " [Demo]" : ""))
+                .demoData(j.isDemoData())
                 .build()));
 
         applicationRepository.findAll().forEach(a -> logs.add(AdminAuditLogDTO.builder()
@@ -271,7 +327,8 @@ public List<AdminCompanyDTO> listCompanies() {
                 .actor(a.getStudent() != null && a.getStudent().getUser() != null
                         ? a.getStudent().getUser().getEmail() : "student")
                 .subject("Application #" + a.getId())
-                .details("Status: " + a.getStatus())
+                .details("Status: " + a.getStatus() + (a.isDemoData() ? " [Demo]" : ""))
+                .demoData(a.isDemoData())
                 .build()));
 
         logs.sort(Comparator.comparing(AdminAuditLogDTO::getTimestamp,

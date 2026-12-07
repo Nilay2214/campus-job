@@ -20,4 +20,12 @@ public class AdminDashboardStatsDTO {
     private long totalJobs;
     private long totalApplications;
     private long selectedPlacements;
+
+    // Explicit demonstration dataset counts separated from genuine platform adoption
+    private long demoStudents;
+    private long demoRecruiters;
+    private long demoCompanies;
+    private long demoJobs;
+    private long demoApplications;
+    private long demoSelectedPlacements;
 }

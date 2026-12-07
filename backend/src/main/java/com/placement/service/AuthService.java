@@ -361,6 +361,9 @@ public class AuthService {
 
         // Rate limit against mass account creation per identifier.
         String email = request.getEmail() == null ? "" : request.getEmail().trim().toLowerCase();
+        if (email.endsWith(WelcomeEmailEventListener.DEMO_EMAIL_DOMAIN)) {
+            throw new IllegalArgumentException("Demonstration email addresses cannot be used for public registration.");
+        }
         if (!loginAttemptService.isRegistrationAllowed(email)) {
             throw new RateLimitExceededException(
                     "Too many registrations. Please try again later.",
@@ -415,6 +418,9 @@ public class AuthService {
 
     public AuthResponse login(LoginRequest request) {
         String email = request.getEmail() == null ? "" : request.getEmail().trim().toLowerCase();
+        if (email.endsWith(WelcomeEmailEventListener.DEMO_EMAIL_DOMAIN)) {
+            throw new DisabledException("Demonstration accounts cannot authenticate.");
+        }
 
         // Reject login attempts for a locked account BEFORE hitting the database/auth manager.
         if (loginAttemptService.isLocked(email)) {
@@ -424,6 +430,14 @@ public class AuthService {
                     retryAfter
             );
         }
+
+        userRepository.findByEmail(email)
+                .or(() -> userRepository.findByEmailIgnoreCase(email))
+                .ifPresent(existing -> {
+                    if (existing.isDemoData()) {
+                        throw new DisabledException("Demonstration accounts cannot authenticate.");
+                    }
+                });
 
         try {
             Authentication authentication = authenticationManager.authenticate(
@@ -436,6 +450,9 @@ public class AuthService {
             User user = userRepository.findByEmail(email)
                     .or(() -> userRepository.findByEmailIgnoreCase(email))
                     .orElseThrow();
+            if (user.isDemoData()) {
+                throw new DisabledException("Demonstration accounts cannot authenticate.");
+            }
             if (user.isEmailVerificationPending()) {
                 throw new EmailNotVerifiedException(
                         "Please verify your email address before signing in. You can request a new verification email.");
@@ -467,6 +484,9 @@ public class AuthService {
             throw new IllegalArgumentException("Email is required for OAuth login");
         }
         String normalizedEmail = email.trim().toLowerCase();
+        if (normalizedEmail.endsWith(WelcomeEmailEventListener.DEMO_EMAIL_DOMAIN)) {
+            throw new DisabledException("Demonstration accounts cannot authenticate.");
+        }
 
         User user = userRepository.findByEmail(normalizedEmail)
                 .or(() -> userRepository.findByEmailIgnoreCase(normalizedEmail))
@@ -474,6 +494,9 @@ public class AuthService {
 
         if (user != null) {
             // Existing user
+            if (user.isDemoData()) {
+                throw new DisabledException("Demonstration accounts cannot authenticate.");
+            }
             if (!user.isEnabled()) {
                 throw new DisabledException("Account is disabled. Please contact administrator.");
             }
@@ -590,6 +613,9 @@ public class AuthService {
         User user = userRepository.findByEmail(cleanEmail)
                 .or(() -> userRepository.findByEmailIgnoreCase(cleanEmail))
                 .orElseThrow(() -> new BadCredentialsException("User not found"));
+        if (user.isDemoData() || cleanEmail.endsWith(WelcomeEmailEventListener.DEMO_EMAIL_DOMAIN)) {
+            throw new DisabledException("Demonstration accounts cannot authenticate.");
+        }
         if (!user.isEnabled()) {
             throw new DisabledException("Account is disabled. Please contact administrator.");
         }
@@ -668,6 +694,7 @@ public class AuthService {
 
         userRepository.findByEmail(email)
                 .or(() -> userRepository.findByEmailIgnoreCase(email))
+                .filter(u -> !u.isDemoData())
                 .filter(User::isEnabled)
                 .filter(User::isEmailVerificationPending)
                 .filter(u -> WelcomeEmailEventListener.isSupportedAccount(u.getRole(), u.getEmail()))
@@ -934,6 +961,9 @@ public class AuthService {
         User user = userRepository.findByPhoneNumber(normalized).orElse(null);
 
         if (user != null) {
+            if (user.isDemoData()) {
+                throw new DisabledException("Demonstration accounts cannot authenticate.");
+            }
             if (!user.isEnabled()) {
                 throw new DisabledException("Account is disabled. Please contact administrator.");
             }
@@ -1079,7 +1109,8 @@ public class AuthService {
 
         // Synthetic mobile-only accounts (@phone.campusjob.local) cannot receive email;
         // return the standard anti-enumeration response without invoking SMTP.
-        if (email.endsWith(WelcomeEmailEventListener.SYNTHETIC_PHONE_EMAIL_DOMAIN)) {
+        if (email.endsWith(WelcomeEmailEventListener.SYNTHETIC_PHONE_EMAIL_DOMAIN)
+                || email.endsWith(WelcomeEmailEventListener.DEMO_EMAIL_DOMAIN)) {
             return "If that email address is registered, a password reset link has been sent.";
         }
 
@@ -1090,6 +1121,7 @@ public class AuthService {
 
         userRepository.findByEmail(email)
                 .or(() -> userRepository.findByEmailIgnoreCase(email))
+                .filter(u -> !u.isDemoData())
                 .filter(User::isEnabled)
                 .filter(u -> u.getEmail() != null
                         && !u.getEmail().trim().toLowerCase().endsWith(WelcomeEmailEventListener.SYNTHETIC_PHONE_EMAIL_DOMAIN))
@@ -1139,6 +1171,10 @@ public class AuthService {
         User user = resetToken.getUser();
         if (user == null) {
             throw new IllegalArgumentException("Invalid reset token");
+        }
+        if (user.isDemoData() || (user.getEmail() != null
+                && user.getEmail().trim().toLowerCase().endsWith(WelcomeEmailEventListener.DEMO_EMAIL_DOMAIN))) {
+            throw new DisabledException("Demonstration accounts cannot authenticate or reset passwords.");
         }
         if (!user.isEnabled()) {
             throw new DisabledException("Account is disabled. Please contact administrator.");

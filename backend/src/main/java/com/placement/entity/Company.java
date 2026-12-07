@@ -36,6 +36,14 @@ public class Company {
     private String description;
 
     private String logo; // URL to company logo
+    private String companySize;
+
+    @Column(name = "is_demo_data", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean demoData = false;
+
+    @Column(name = "demo_batch_id", length = 64)
+    private String demoBatchId;
 
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();

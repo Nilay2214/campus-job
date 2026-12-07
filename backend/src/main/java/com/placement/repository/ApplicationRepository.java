@@ -5,9 +5,14 @@ import com.placement.entity.Job;
 import com.placement.entity.StudentProfile;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,4 +41,13 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     boolean existsByStudentIdAndJobRecruiterId(Long studentId, Long recruiterId);
 
     List<Application> findByStudentIdAndJobRecruiterIdOrderByAppliedAtDesc(Long studentId, Long recruiterId);
+
+    @EntityGraph(attributePaths = {"student", "job"})
+    List<Application> findByDemoDataTrueAndDemoBatchId(String demoBatchId);
+    List<Application> findByStudentIdIn(Collection<Long> studentIds);
+    long countByDemoDataTrue();
+
+    @Modifying
+    @Query("DELETE FROM Application a WHERE a.demoData = true AND a.demoBatchId = :batchId")
+    int deleteDemoBatch(@Param("batchId") String batchId);
 }

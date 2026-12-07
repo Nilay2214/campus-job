@@ -97,15 +97,71 @@ public class AdminService {
     }
 
     public List<AdminUserDTO> listUsers() {
-        return dedupeById(userRepository.findAll(), User::getId).stream()
-                .map(this::toAdminUserDTO)
+        List<User> users = dedupeById(userRepository.findAll(), User::getId);
+        Map<Long, StudentProfile> profileByUserId = new HashMap<>();
+        if (studentProfileRepository != null) {
+            for (StudentProfile sp : dedupeById(studentProfileRepository.findAll(), StudentProfile::getId)) {
+                if (sp.getUser() != null && sp.getUser().getId() != null) {
+                    profileByUserId.putIfAbsent(sp.getUser().getId(), sp);
+                }
+            }
+        }
+        Map<Long, Company> primaryCompanyByRecruiter = new HashMap<>();
+        List<Company> companies = companyRepository.findAllWithRecruiter();
+        if (companies == null || companies.isEmpty()) {
+            companies = companyRepository.findAll();
+        }
+        for (Company c : dedupeById(companies, Company::getId)) {
+            if (c.getRecruiter() != null && c.getRecruiter().getId() != null) {
+                primaryCompanyByRecruiter.putIfAbsent(c.getRecruiter().getId(), c);
+            }
+        }
+        Map<Long, Long> appCountByStudentId = toCountMap(applicationRepository.countApplicationsPerStudent());
+        Map<Long, Long> jobCountByRecruiterId = toCountMap(jobRepository.countJobsPerRecruiter());
+        Map<Long, Long> appCountByRecruiterId = toCountMap(applicationRepository.countApplicationsPerRecruiter());
+
+        return users.stream()
+                .map(u -> toEnrichedAdminUserDTO(
+                        u,
+                        profileByUserId.get(u.getId()),
+                        primaryCompanyByRecruiter.get(u.getId()),
+                        appCountByStudentId,
+                        jobCountByRecruiterId,
+                        appCountByRecruiterId))
                 .collect(Collectors.toList());
     }
 
     public List<AdminUserDTO> listUsersFiltered(String role, String status, String search) {
+        return listUsersFiltered(role, status, null, search, "id", "desc");
+    }
+
+    public List<AdminUserDTO> listUsersFiltered(
+            String role,
+            String status,
+            String month,
+            String search,
+            String sortBy,
+            String sortDir) {
         String normalizedRole = normalizeUpper(role);
         String normalizedStatus = normalizeUpper(status);
+        String normMonth = month == null ? "" : month.trim();
         String q = normalizeLower(search);
+        boolean asc = "asc".equalsIgnoreCase(sortDir);
+        String sortField = normalizeLower(sortBy);
+
+        Comparator<AdminUserDTO> comparator = switch (sortField) {
+            case "email", "emailasc" -> Comparator.comparing(u -> normalizeLower(u.getEmail()));
+            case "name", "fullname" -> Comparator.comparing(u -> normalizeLower(u.getFullName()));
+            case "createdat", "createddesc" -> Comparator.comparing(
+                    AdminUserDTO::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+            case "applications", "applicationcount" -> Comparator.comparingLong(AdminUserDTO::getApplicationCount);
+            case "jobs", "jobspostedcount" -> Comparator.comparingLong(AdminUserDTO::getJobsPostedCount);
+            default -> Comparator.comparing(AdminUserDTO::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+        };
+        if (!asc) {
+            comparator = comparator.reversed();
+        }
+        comparator = comparator.thenComparing(AdminUserDTO::getId, Comparator.nullsLast(Comparator.reverseOrder()));
 
         return listUsers().stream()
                 .filter(u -> normalizedRole.isEmpty() || normalizedRole.equalsIgnoreCase(u.getRole()))
@@ -115,12 +171,31 @@ public class AdminService {
                     if ("DISABLED".equals(normalizedStatus)) return !u.isEnabled();
                     return true;
                 })
+                .filter(u -> normMonth.isEmpty()
+                        || (u.getCreatedAt() != null && YearMonth.from(u.getCreatedAt()).toString().equals(normMonth)))
                 .filter(u -> q.isEmpty()
                         || containsIgnoreCase(u.getEmail(), q)
                         || containsIgnoreCase(u.getFullName(), q)
+                        || containsIgnoreCase(u.getCollegeName(), q)
+                        || containsIgnoreCase(u.getDepartment(), q)
+                        || containsIgnoreCase(u.getCompanyName(), q)
                         || String.valueOf(u.getId()).contains(q))
-                .sorted(Comparator.comparing(AdminUserDTO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .sorted(comparator)
                 .collect(Collectors.toList());
+    }
+
+    public Page<AdminUserDTO> listUsersPaged(
+            String role,
+            String status,
+            String month,
+            String search,
+            int page,
+            int size,
+            String sortBy,
+            String sortDir) {
+        validatePagination(page, size);
+        List<AdminUserDTO> filtered = listUsersFiltered(role, status, month, search, sortBy, sortDir);
+        return paginateList(filtered, page, size);
     }
 
     public AdminUserDetailDTO getUserDetail(Long userId) {
@@ -166,12 +241,18 @@ public class AdminService {
             }
             builder.applications(studentApps);
         } else if (user.getRole() == User.Role.RECRUITER) {
-            Map<Long, Long> jobCountByCompany = countJobsPerCompanyMap();
-            Map<Long, Long> appCountByJob = countApplicationsPerJobMap();
+            Map<Long, Long> jobCountByCompany = toCountMap(companyRepository.countJobsPerCompany());
+            Map<Long, Long> activeJobCountByCompany = toCountMap(companyRepository.countActiveJobsPerCompany());
+            Map<Long, Long> appCountByCompany = toCountMap(applicationRepository.countApplicationsPerCompany());
+            Map<Long, Long> appCountByJob = toCountMap(applicationRepository.countApplicationsPerJob());
 
             List<AdminCompanyDTO> recruiterCompanies = dedupeById(
                     companyRepository.findByRecruiter(user), Company::getId).stream()
-                    .map(c -> toAdminCompanyDTO(c, jobCountByCompany.getOrDefault(c.getId(), 0L)))
+                    .map(c -> toAdminCompanyDTO(
+                            c,
+                            jobCountByCompany.getOrDefault(c.getId(), 0L),
+                            activeJobCountByCompany.getOrDefault(c.getId(), 0L),
+                            appCountByCompany.getOrDefault(c.getId(), 0L)))
                     .collect(Collectors.toList());
 
             List<AdminJobDTO> recruiterJobs = dedupeById(
@@ -219,31 +300,79 @@ public class AdminService {
         user.setEnabled(enabled);
         user.incrementTokenVersion();
         user = userRepository.save(user);
-        return toAdminUserDTO(user);
+        return AdminUserDTO.builder()
+                .id(user.getId())
+                .fullName(user.getFullName())
+                .email(user.getEmail())
+                .role(user.getRole() != null ? user.getRole().name() : null)
+                .enabled(user.isEnabled())
+                .emailVerified(Boolean.TRUE.equals(user.getEmailVerified()))
+                .phoneVerified(user.isPhoneVerified())
+                .maskedPhone(maskPhone(user.getPhoneNumber()))
+                .demoData(user.isDemoData())
+                .demoBatchId(user.getDemoBatchId())
+                .createdAt(user.getCreatedAt())
+                .build();
     }
 
     public List<AdminCompanyDTO> listCompanies() {
-        Map<Long, Long> jobCountByCompany = countJobsPerCompanyMap();
+        Map<Long, Long> jobCountByCompany = toCountMap(companyRepository.countJobsPerCompany());
+        Map<Long, Long> activeJobCountByCompany = toCountMap(companyRepository.countActiveJobsPerCompany());
+        Map<Long, Long> appCountByCompany = toCountMap(applicationRepository.countApplicationsPerCompany());
         List<Company> companies = companyRepository.findAllWithRecruiter();
         if (companies == null || companies.isEmpty()) {
             companies = companyRepository.findAll();
         }
         return dedupeById(companies, Company::getId).stream()
-                .map(c -> toAdminCompanyDTO(c, jobCountByCompany.getOrDefault(c.getId(), 0L)))
+                .map(c -> toAdminCompanyDTO(
+                        c,
+                        jobCountByCompany.getOrDefault(c.getId(), 0L),
+                        activeJobCountByCompany.getOrDefault(c.getId(), 0L),
+                        appCountByCompany.getOrDefault(c.getId(), 0L)))
                 .collect(Collectors.toList());
     }
 
     public List<AdminCompanyDTO> listCompaniesFiltered(String search) {
+        return listCompaniesFiltered(search, "createdAt", "desc");
+    }
+
+    public List<AdminCompanyDTO> listCompaniesFiltered(String search, String sortBy, String sortDir) {
         String q = normalizeLower(search);
+        boolean asc = "asc".equalsIgnoreCase(sortDir);
+        String sortField = normalizeLower(sortBy);
+
+        Comparator<AdminCompanyDTO> comparator = switch (sortField) {
+            case "name", "nameasc" -> Comparator.comparing(c -> normalizeLower(c.getName()));
+            case "jobs", "jobsdesc", "jobcount" -> Comparator.comparingLong(AdminCompanyDTO::getJobCount);
+            case "activejobs", "activejobcount" -> Comparator.comparingLong(AdminCompanyDTO::getActiveJobCount);
+            case "applications", "applicationcount" -> Comparator.comparingLong(AdminCompanyDTO::getApplicationCount);
+            default -> Comparator.comparing(AdminCompanyDTO::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+        };
+        if (!asc) {
+            comparator = comparator.reversed();
+        }
+        comparator = comparator.thenComparing(AdminCompanyDTO::getId, Comparator.nullsLast(Comparator.reverseOrder()));
+
         return listCompanies().stream()
                 .filter(c -> q.isEmpty()
                         || containsIgnoreCase(c.getName(), q)
                         || containsIgnoreCase(c.getIndustry(), q)
                         || containsIgnoreCase(c.getLocation(), q)
-                        || containsIgnoreCase(c.getRecruiterEmail(), q))
-                .sorted(Comparator.comparing(AdminCompanyDTO::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
-                        .thenComparing(AdminCompanyDTO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                        || containsIgnoreCase(c.getRecruiterEmail(), q)
+                        || containsIgnoreCase(c.getRecruiterName(), q))
+                .sorted(comparator)
                 .collect(Collectors.toList());
+    }
+
+    public Page<AdminCompanyDTO> listCompaniesPaged(
+            String search,
+            int page,
+            int size,
+            String sortBy,
+            String sortDir) {
+        validatePagination(page, size);
+        List<AdminCompanyDTO> filtered = listCompaniesFiltered(search, sortBy, sortDir);
+        return paginateList(filtered, page, size);
     }
 
     public AdminCompanyDetailDTO getCompanyDetail(Long companyId) {
@@ -251,7 +380,7 @@ public class AdminService {
                 .or(() -> companyRepository.findById(companyId))
                 .orElseThrow(() -> new ResourceNotFoundException("Company not found with id: " + companyId));
 
-        Map<Long, Long> appCountByJob = countApplicationsPerJobMap();
+        Map<Long, Long> appCountByJob = toCountMap(applicationRepository.countApplicationsPerJob());
         List<AdminJobDTO> jobs = dedupeById(
                 jobRepository.findByCompanyIdWithRelations(companyId), Job::getId).stream()
                 .map(j -> toAdminJobDTO(j, appCountByJob.getOrDefault(j.getId(), 0L)))
@@ -281,13 +410,15 @@ public class AdminService {
             String status,
             String employmentType,
             Long companyId,
+            Long recruiterId,
             String search,
             int page,
             int size,
             String sortBy,
             String sortDir) {
         validatePagination(page, size);
-        List<AdminJobDTO> filtered = findAllMatchingJobs(status, employmentType, companyId, search, sortBy, sortDir);
+        List<AdminJobDTO> filtered = findAllMatchingJobs(
+                status, employmentType, companyId, recruiterId, search, sortBy, sortDir);
         return paginateList(filtered, page, size);
     }
 
@@ -295,10 +426,11 @@ public class AdminService {
             String status,
             String employmentType,
             Long companyId,
+            Long recruiterId,
             String search,
             String sortBy,
             String sortDir) {
-        Map<Long, Long> appCountByJob = countApplicationsPerJobMap();
+        Map<Long, Long> appCountByJob = toCountMap(applicationRepository.countApplicationsPerJob());
         List<Job> rawJobs = jobRepository.findAllWithRelations();
         if (rawJobs == null || rawJobs.isEmpty()) {
             rawJobs = jobRepository.findAll();
@@ -325,6 +457,7 @@ public class AdminService {
                 .filter(j -> normStatus.isEmpty() || normStatus.equalsIgnoreCase(j.getStatus()))
                 .filter(j -> normType.isEmpty() || normType.equals(normalizeEnumToken(j.getEmploymentType())))
                 .filter(j -> companyId == null || (j.getCompany() != null && companyId.equals(j.getCompany().getId())))
+                .filter(j -> recruiterId == null || (j.getRecruiter() != null && recruiterId.equals(j.getRecruiter().getId())))
                 .filter(j -> q.isEmpty()
                         || containsIgnoreCase(j.getTitle(), q)
                         || containsIgnoreCase(j.getLocation(), q)
@@ -378,6 +511,7 @@ public class AdminService {
             Long jobId,
             Long companyId,
             Long studentUserId,
+            Long recruiterId,
             String month,
             String search,
             int page,
@@ -386,7 +520,7 @@ public class AdminService {
             String sortDir) {
         validatePagination(page, size);
         List<AdminApplicationDTO> filtered = findAllMatchingApplications(
-                status, jobId, companyId, studentUserId, month, search, sortBy, sortDir);
+                status, jobId, companyId, studentUserId, recruiterId, month, search, sortBy, sortDir);
         return paginateList(filtered, page, size);
     }
 
@@ -395,6 +529,7 @@ public class AdminService {
             Long jobId,
             Long companyId,
             Long studentUserId,
+            Long recruiterId,
             String month,
             String search,
             String sortBy,
@@ -413,6 +548,7 @@ public class AdminService {
             case "status" -> Comparator.comparing(a -> normalizeLower(a.getStatus()));
             case "studentname" -> Comparator.comparing(a -> normalizeLower(a.getStudentName()));
             case "jobtitle" -> Comparator.comparing(a -> normalizeLower(a.getJobTitle()));
+            case "companyname" -> Comparator.comparing(a -> normalizeLower(a.getCompanyName()));
             default -> Comparator.comparing(AdminApplicationDTO::getAppliedAt, Comparator.nullsLast(Comparator.naturalOrder()));
         };
         if (!asc) {
@@ -427,6 +563,8 @@ public class AdminService {
                         && companyId.equals(companyId(a.getJob()))))
                 .filter(a -> studentUserId == null || (a.getStudent() != null && a.getStudent().getUser() != null
                         && studentUserId.equals(a.getStudent().getUser().getId())))
+                .filter(a -> recruiterId == null || (a.getJob() != null && a.getJob().getRecruiter() != null
+                        && recruiterId.equals(a.getJob().getRecruiter().getId())))
                 .filter(a -> {
                     if (normMonth.isEmpty()) return true;
                     if (a.getAppliedAt() == null) return false;
@@ -435,12 +573,14 @@ public class AdminService {
                 .filter(a -> {
                     if (q.isEmpty()) return true;
                     String sName = a.getStudent() != null ? a.getStudent().getFullName() : null;
+                    String sCollege = a.getStudent() != null ? a.getStudent().getCollegeName() : null;
                     String sEmail = a.getStudent() != null && a.getStudent().getUser() != null
                             ? a.getStudent().getUser().getEmail() : null;
                     String jTitle = a.getJob() != null ? a.getJob().getTitle() : null;
                     String cName = a.getJob() != null && a.getJob().getCompany() != null
                             ? a.getJob().getCompany().getName() : null;
                     return containsIgnoreCase(sName, q)
+                            || containsIgnoreCase(sCollege, q)
                             || containsIgnoreCase(sEmail, q)
                             || containsIgnoreCase(jTitle, q)
                             || containsIgnoreCase(cName, q)
@@ -498,6 +638,10 @@ public class AdminService {
                         .collect(Collectors.toList()));
         List<AdminAnalyticsDTO.MonthlyCount> userGrowth = monthlyCounts(
                 users.stream().map(User::getCreatedAt).collect(Collectors.toList()));
+        List<AdminAnalyticsDTO.MonthlyCount> studentGrowth = monthlyCounts(
+                users.stream().filter(u -> u.getRole() == User.Role.STUDENT).map(User::getCreatedAt).collect(Collectors.toList()));
+        List<AdminAnalyticsDTO.MonthlyCount> recruiterGrowth = monthlyCounts(
+                users.stream().filter(u -> u.getRole() == User.Role.RECRUITER).map(User::getCreatedAt).collect(Collectors.toList()));
 
         Map<Long, Long> jobCountByCompany = jobs.stream()
                 .map(this::companyId)
@@ -534,6 +678,8 @@ public class AdminService {
                 .applicationsByMonth(appsByMonth)
                 .placementsByMonth(placementsByMonth)
                 .userGrowth(userGrowth)
+                .studentGrowth(studentGrowth)
+                .recruiterGrowth(recruiterGrowth)
                 .topCompanies(topCompanies)
                 .jobsByType(jobsByType)
                 .build();
@@ -568,6 +714,7 @@ public class AdminService {
                 .map(j -> AdminReportDTO.JobRow.builder()
                         .jobId(j.getId())
                         .title(j.getTitle())
+                        .companyId(j.getCompany() != null ? j.getCompany().getId() : null)
                         .companyName(j.getCompany() != null ? j.getCompany().getName() : null)
                         .applicationCount(appCountByJob.getOrDefault(j.getId(), 0L))
                         .status(j.getStatus())
@@ -634,10 +781,12 @@ public class AdminService {
         return sb.toString();
     }
 
-    public String exportUsersCsv(String role, String status, String search) {
-        List<AdminUserDTO> rows = listUsersFiltered(role, status, search);
+    public String exportUsersCsv(String role, String status, String month, String search, String sortBy, String sortDir) {
+        List<AdminUserDTO> rows = listUsersFiltered(role, status, month, search, sortBy, sortDir);
         StringBuilder sb = new StringBuilder();
-        appendCsvRow(sb, "User ID", "Full Name", "Email", "Role", "Status", "Created At");
+        appendCsvRow(sb, "User ID", "Full Name", "Email", "Role", "Status", "Phone (Masked)",
+                "College", "Department", "Graduation Year", "Profile %", "Company", "Jobs Posted",
+                "Applications", "Created At");
         for (AdminUserDTO u : rows) {
             appendCsvRow(sb,
                     u.getId(),
@@ -645,16 +794,25 @@ public class AdminService {
                     safeStr(u.getEmail()),
                     safeStr(u.getRole()),
                     u.isEnabled() ? "ACTIVE" : "DISABLED",
+                    safeStr(u.getMaskedPhone()),
+                    safeStr(u.getCollegeName()),
+                    safeStr(u.getDepartment()),
+                    safeStr(u.getGraduationYear()),
+                    u.getProfileCompletionPercent() != null ? u.getProfileCompletionPercent() + "%" : "",
+                    safeStr(u.getCompanyName()),
+                    "RECRUITER".equalsIgnoreCase(u.getRole()) ? u.getJobsPostedCount() : "",
+                    "STUDENT".equalsIgnoreCase(u.getRole()) ? u.getApplicationCount()
+                            : "RECRUITER".equalsIgnoreCase(u.getRole()) ? u.getApplicationsReceivedCount() : "",
                     u.getCreatedAt() != null ? u.getCreatedAt().toString() : "");
         }
         return sb.toString();
     }
 
-    public String exportCompaniesCsv(String search) {
-        List<AdminCompanyDTO> rows = listCompaniesFiltered(search);
+    public String exportCompaniesCsv(String search, String sortBy, String sortDir) {
+        List<AdminCompanyDTO> rows = listCompaniesFiltered(search, sortBy, sortDir);
         StringBuilder sb = new StringBuilder();
         appendCsvRow(sb, "Company ID", "Name", "Industry", "Location", "Company Size", "Website",
-                "Recruiter Email", "Job Count", "Created At");
+                "Recruiter Name", "Recruiter Email", "Jobs Posted", "Active Jobs", "Applications", "Created At");
         for (AdminCompanyDTO c : rows) {
             appendCsvRow(sb,
                     c.getId(),
@@ -663,19 +821,23 @@ public class AdminService {
                     safeStr(c.getLocation()),
                     safeStr(c.getCompanySize()),
                     safeStr(c.getWebsite()),
+                    safeStr(c.getRecruiterName()),
                     safeStr(c.getRecruiterEmail()),
                     c.getJobCount(),
+                    c.getActiveJobCount(),
+                    c.getApplicationCount(),
                     c.getCreatedAt() != null ? c.getCreatedAt().toString() : "");
         }
         return sb.toString();
     }
 
-    public String exportJobsCsv(String status, String employmentType, Long companyId, String search,
-                                String sortBy, String sortDir) {
-        List<AdminJobDTO> rows = findAllMatchingJobs(status, employmentType, companyId, search, sortBy, sortDir);
+    public String exportJobsCsv(String status, String employmentType, Long companyId, Long recruiterId,
+                                String search, String sortBy, String sortDir) {
+        List<AdminJobDTO> rows = findAllMatchingJobs(
+                status, employmentType, companyId, recruiterId, search, sortBy, sortDir);
         StringBuilder sb = new StringBuilder();
-        appendCsvRow(sb, "Job ID", "Title", "Company", "Location", "Employment Type", "Work Mode",
-                "Status", "Applications", "Deadline", "Created At");
+        appendCsvRow(sb, "Job ID", "Title", "Company", "Location", "Employment Type", "Experience",
+                "Work Mode", "Status", "Applications", "Deadline", "Created At");
         for (AdminJobDTO j : rows) {
             appendCsvRow(sb,
                     j.getId(),
@@ -683,6 +845,7 @@ public class AdminService {
                     safeStr(j.getCompanyName()),
                     safeStr(j.getLocation()),
                     safeStr(j.getEmploymentType()),
+                    safeStr(j.getExperience()),
                     safeStr(j.getWorkMode()),
                     safeStr(j.getStatus()),
                     j.getApplicationCount(),
@@ -692,18 +855,19 @@ public class AdminService {
         return sb.toString();
     }
 
-    public String exportApplicationsCsv(String status, Long jobId, Long companyId, Long studentUserId,
+    public String exportApplicationsCsv(String status, Long jobId, Long companyId, Long studentUserId, Long recruiterId,
                                         String month, String search, String sortBy, String sortDir) {
         List<AdminApplicationDTO> rows = findAllMatchingApplications(
-                status, jobId, companyId, studentUserId, month, search, sortBy, sortDir);
+                status, jobId, companyId, studentUserId, recruiterId, month, search, sortBy, sortDir);
         StringBuilder sb = new StringBuilder();
-        appendCsvRow(sb, "Application ID", "Student Name", "Student Email", "Branch", "CGPA",
+        appendCsvRow(sb, "Application ID", "Student Name", "Student Email", "College", "Branch", "CGPA",
                 "Job Title", "Company", "Status", "Applied At");
         for (AdminApplicationDTO a : rows) {
             appendCsvRow(sb,
                     a.getId(),
                     safeStr(a.getStudentName()),
                     safeStr(a.getStudentEmail()),
+                    safeStr(a.getCollegeName()),
                     safeStr(a.getBranch()),
                     safeStr(a.getCgpa()),
                     safeStr(a.getJobTitle()),
@@ -723,6 +887,8 @@ public class AdminService {
                 .actor(u.getEmail())
                 .subject("User #" + u.getId())
                 .details("Role: " + u.getRole())
+                .targetType("USER")
+                .targetId(u.getId())
                 .demoData(false)
                 .build()));
 
@@ -732,6 +898,8 @@ public class AdminService {
                 .actor(c.getRecruiter() != null ? c.getRecruiter().getEmail() : "system")
                 .subject("Company: " + c.getName())
                 .details("Industry: " + safeStr(c.getIndustry()))
+                .targetType("COMPANY")
+                .targetId(c.getId())
                 .demoData(false)
                 .build()));
 
@@ -741,6 +909,8 @@ public class AdminService {
                 .actor(j.getRecruiter() != null ? j.getRecruiter().getEmail() : "system")
                 .subject("Job: " + j.getTitle())
                 .details("Status: " + j.getStatus())
+                .targetType("JOB")
+                .targetId(j.getId())
                 .demoData(false)
                 .build()));
 
@@ -751,6 +921,8 @@ public class AdminService {
                         ? a.getStudent().getUser().getEmail() : "student")
                 .subject("Application #" + a.getId())
                 .details("Status: " + a.getStatus())
+                .targetType("APPLICATION")
+                .targetId(a.getId())
                 .demoData(false)
                 .build()));
 
@@ -788,20 +960,77 @@ public class AdminService {
                         .build();
     }
 
-    private AdminUserDTO toAdminUserDTO(User u) {
-        return AdminUserDTO.builder()
+    private AdminUserDTO toEnrichedAdminUserDTO(
+            User u,
+            StudentProfile sp,
+            Company company,
+            Map<Long, Long> appCountByStudentId,
+            Map<Long, Long> jobCountByRecruiterId,
+            Map<Long, Long> appCountByRecruiterId) {
+        AdminUserDTO.AdminUserDTOBuilder b = AdminUserDTO.builder()
                 .id(u.getId())
                 .fullName(u.getFullName())
                 .email(u.getEmail())
                 .role(u.getRole() != null ? u.getRole().name() : null)
                 .enabled(u.isEnabled())
+                .emailVerified(Boolean.TRUE.equals(u.getEmailVerified()))
+                .phoneVerified(u.isPhoneVerified())
+                .maskedPhone(maskPhone(u.getPhoneNumber()))
                 .demoData(u.isDemoData())
                 .demoBatchId(u.getDemoBatchId())
-                .createdAt(u.getCreatedAt())
-                .build();
+                .createdAt(u.getCreatedAt());
+
+        if (u.getRole() == User.Role.STUDENT && sp != null) {
+            b.studentProfileId(sp.getId())
+                    .collegeName(sp.getCollegeName())
+                    .department(sp.getDepartment())
+                    .branch(sp.getBranch())
+                    .graduationYear(sp.getGraduationYear())
+                    .profileCompletionPercent(computeProfileCompletion(sp))
+                    .applicationCount(appCountByStudentId.getOrDefault(sp.getId(), 0L));
+        } else if (u.getRole() == User.Role.RECRUITER) {
+            if (company != null) {
+                b.companyId(company.getId())
+                        .companyName(company.getName());
+            }
+            b.jobsPostedCount(jobCountByRecruiterId.getOrDefault(u.getId(), 0L))
+                    .applicationsReceivedCount(appCountByRecruiterId.getOrDefault(u.getId(), 0L));
+        }
+
+        return b.build();
     }
 
-    private AdminCompanyDTO toAdminCompanyDTO(Company c, long jobCount) {
+    private static int computeProfileCompletion(StudentProfile sp) {
+        if (sp == null) return 0;
+        String[] fields = {
+                sp.getFullName(),
+                sp.getDepartment(),
+                sp.getBranch(),
+                sp.getCgpa(),
+                sp.getGraduationYear(),
+                sp.getCollegeName(),
+                sp.getPreferredRole(),
+                sp.getSkills(),
+                sp.getAddress(),
+                sp.getResumeUrl()
+        };
+        int filled = 0;
+        for (String f : fields) {
+            if (f != null && !f.isBlank()) filled++;
+        }
+        return Math.round((filled * 100.0f) / fields.length);
+    }
+
+    private static String maskPhone(String phone) {
+        if (phone == null || phone.isBlank()) return null;
+        String trimmed = phone.trim();
+        if (trimmed.length() <= 4) return "****";
+        String prefix = trimmed.startsWith("+91") ? "+91 " : "";
+        String suffix = trimmed.substring(trimmed.length() - 4);
+        return prefix + "******" + suffix;
+    }
+
+    private AdminCompanyDTO toAdminCompanyDTO(Company c, long jobCount, long activeJobCount, long applicationCount) {
         return AdminCompanyDTO.builder()
                 .id(c.getId())
                 .name(c.getName())
@@ -811,11 +1040,15 @@ public class AdminService {
                 .description(c.getDescription())
                 .logo(c.getLogo())
                 .createdAt(c.getCreatedAt())
+                .recruiterId(c.getRecruiter() != null ? c.getRecruiter().getId() : null)
+                .recruiterName(c.getRecruiter() != null ? c.getRecruiter().getFullName() : null)
                 .recruiterEmail(c.getRecruiter() != null ? c.getRecruiter().getEmail() : null)
                 .companySize(c.getCompanySize())
                 .demoData(c.isDemoData())
                 .demoBatchId(c.getDemoBatchId())
                 .jobCount(jobCount)
+                .activeJobCount(activeJobCount)
+                .applicationCount(applicationCount)
                 .build();
     }
 
@@ -826,6 +1059,7 @@ public class AdminService {
                 .location(j.getLocation())
                 .employmentType(j.getEmploymentType())
                 .workMode(j.getWorkMode())
+                .experience(j.getExperience())
                 .salaryMin(j.getSalaryMin())
                 .salaryMax(j.getSalaryMax())
                 .deadline(j.getDeadline())
@@ -852,32 +1086,22 @@ public class AdminService {
                 .studentUserId(u != null ? u.getId() : null)
                 .studentName(s != null && s.getFullName() != null ? s.getFullName() : (u != null ? u.getFullName() : null))
                 .studentEmail(u != null ? u.getEmail() : null)
+                .collegeName(s != null ? s.getCollegeName() : null)
                 .branch(s != null ? s.getBranch() : null)
                 .cgpa(s != null ? s.getCgpa() : null)
                 .hasResume(s != null && s.getResumeUrl() != null && !s.getResumeUrl().isBlank())
                 .jobId(j != null ? j.getId() : null)
                 .jobTitle(j != null ? j.getTitle() : null)
                 .jobStatus(j != null ? j.getStatus() : null)
+                .recruiterId(j != null && j.getRecruiter() != null ? j.getRecruiter().getId() : null)
                 .companyId(c != null ? c.getId() : null)
                 .companyName(c != null ? c.getName() : null)
                 .practiceApplication(a.isPracticeApplication())
                 .build();
     }
 
-    private Map<Long, Long> countJobsPerCompanyMap() {
-        List<Object[]> rows = companyRepository.countJobsPerCompany();
-        if (rows == null) return new HashMap<>();
-        return rows.stream()
-                .filter(row -> row != null && row.length >= 2 && row[0] != null && row[1] != null)
-                .collect(Collectors.toMap(
-                        row -> ((Number) row[0]).longValue(),
-                        row -> ((Number) row[1]).longValue(),
-                        Long::sum));
-    }
-
-    private Map<Long, Long> countApplicationsPerJobMap() {
-        List<Object[]> rows = applicationRepository.countApplicationsPerJob();
-        if (rows == null) return new HashMap<>();
+    private static Map<Long, Long> toCountMap(List<Object[]> rows) {
+        if (rows == null || rows.isEmpty()) return new HashMap<>();
         return rows.stream()
                 .filter(row -> row != null && row.length >= 2 && row[0] != null && row[1] != null)
                 .collect(Collectors.toMap(

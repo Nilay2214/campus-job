@@ -18,6 +18,7 @@ public class AdminJobDTO {
     private String location;
     private String employmentType;
     private String workMode;
+    private String experience;
     private BigDecimal salaryMin;
     private BigDecimal salaryMax;
     private LocalDateTime deadline;

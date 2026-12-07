@@ -46,6 +46,9 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
     // into memory and filtering in Java). Returns only jobs owned by the given recruiter.
     List<Job> findByRecruiter_Id(Long recruiterId);
 
+    @Query("SELECT j.recruiter.id, COUNT(DISTINCT j.id) FROM Job j WHERE j.recruiter IS NOT NULL GROUP BY j.recruiter.id")
+    List<Object[]> countJobsPerRecruiter();
+
     @Query("SELECT j FROM Job j LEFT JOIN FETCH j.company LEFT JOIN FETCH j.recruiter")
     List<Job> findAllWithRelations();
 

@@ -22,8 +22,11 @@ public interface CompanyRepository extends JpaRepository<Company, Long> {
      * Batch job-count per company, avoiding an N+1 query pattern.
      * Returns row arrays of [companyId, jobCount].
      */
-    @Query("select j.company.id, count(j) from Job j where j.company is not null group by j.company.id")
+    @Query("select j.company.id, count(distinct j.id) from Job j where j.company is not null group by j.company.id")
     List<Object[]> countJobsPerCompany();
+
+    @Query("select j.company.id, count(distinct j.id) from Job j where j.company is not null and upper(j.status) = 'ACTIVE' group by j.company.id")
+    List<Object[]> countActiveJobsPerCompany();
 
     @Query("SELECT c FROM Company c LEFT JOIN FETCH c.recruiter")
     List<Company> findAllWithRecruiter();

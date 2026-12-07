@@ -403,6 +403,78 @@ class AdminUnifiedAnalyticsAndEndpointsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"REJECTED\"}"))
                 .andExpect(status().isNotFound());
+
+        // Paginated & enriched student/recruiter lists with masked phone and month filtering
+        String currentMonth = LocalDateTime.now().toString().substring(0, 7);
+        MvcResult pagedStudents = mockMvc.perform(get("/api/admin/users/paged")
+                        .param("role", "STUDENT")
+                        .param("search", "ananya.unified@example.com")
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].maskedPhone").value("+91 ******1002"))
+                .andExpect(jsonPath("$.content[0].collegeName").value("COEP Tech"))
+                .andExpect(jsonPath("$.content[0].department").value("Computer Engineering"))
+                .andExpect(jsonPath("$.content[0].graduationYear").value("2026"))
+                .andExpect(jsonPath("$.content[0].profileCompletionPercent", greaterThanOrEqualTo(70)))
+                .andExpect(jsonPath("$.content[0].applicationCount").value(2))
+                .andReturn();
+        assertFalse(pagedStudents.getResponse().getContentAsString().contains("+919800001002"));
+
+        mockMvc.perform(get("/api/admin/users/paged")
+                        .param("role", "RECRUITER")
+                        .param("search", "rohan.unified@example.com")
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].companyName").value("Verified Core Systems"))
+                .andExpect(jsonPath("$.content[0].jobsPostedCount").value(3))
+                .andExpect(jsonPath("$.content[0].applicationsReceivedCount").value(1));
+
+        // Paginated companies include activeJobCount, applicationCount, and recruiterId
+        mockMvc.perform(get("/api/admin/companies/paged")
+                        .param("search", "Verified Core Systems")
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].recruiterId").value(genuineRecruiterUser.getId()))
+                .andExpect(jsonPath("$.content[0].jobCount").value(3))
+                .andExpect(jsonPath("$.content[0].activeJobCount").value(1))
+                .andExpect(jsonPath("$.content[0].applicationCount").value(1));
+
+        // Filter jobs and applications by recruiterId, studentUserId, and month
+        mockMvc.perform(get("/api/admin/jobs")
+                        .param("recruiterId", String.valueOf(genuineRecruiterUser.getId()))
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3));
+
+        mockMvc.perform(get("/api/admin/applications")
+                        .param("recruiterId", String.valueOf(genuineRecruiterUser.getId()))
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].collegeName").value("COEP Tech"));
+
+        mockMvc.perform(get("/api/admin/applications")
+                        .param("studentUserId", String.valueOf(genuineStudentUser.getId()))
+                        .param("month", currentMonth)
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2));
+
+        // Analytics exposes studentGrowth and recruiterGrowth, and audit logs include target navigation metadata
+        mockMvc.perform(get("/api/admin/analytics")
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.studentGrowth", not(empty())))
+                .andExpect(jsonPath("$.recruiterGrowth", not(empty())));
+
+        mockMvc.perform(get("/api/admin/audit-logs")
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].targetType", notNullValue()))
+                .andExpect(jsonPath("$[0].targetId", notNullValue()));
     }
 
     @Test
@@ -446,5 +518,30 @@ class AdminUnifiedAnalyticsAndEndpointsTest {
         String reportCsv = reportCsvRes.getResponse().getContentAsString();
         assertTrue(reportCsv.contains("\"Total Students\",\"\",\"551\""));
         assertTrue(reportCsv.contains("\"Total Applications\",\"\",\"1002\""));
+
+        // Export students CSV respects role filter and masks mobile number without leaking raw secrets
+        MvcResult studentsCsvRes = mockMvc.perform(get("/api/admin/users/export")
+                        .param("role", "STUDENT")
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andReturn();
+        String studentsCsv = studentsCsvRes.getResponse().getContentAsString();
+        List<String> studentLines = Arrays.stream(studentsCsv.split("\\r?\\n"))
+                .filter(l -> !l.isBlank()).toList();
+        assertEquals(552, studentLines.size()); // 1 header + 551 combined students
+        assertTrue(studentsCsv.contains("+91 ******1002"));
+        assertFalse(studentsCsv.contains("+919800001002"));
+
+        // Export SELECTED applications CSV matches exact selected count
+        long selectedCount = applicationRepository.findAll().stream()
+                .filter(a -> "SELECTED".equals(a.getStatus())).count();
+        MvcResult selectedCsvRes = mockMvc.perform(get("/api/admin/applications/export")
+                        .param("status", "SELECTED")
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andReturn();
+        List<String> selectedLines = Arrays.stream(selectedCsvRes.getResponse().getContentAsString().split("\\r?\\n"))
+                .filter(l -> !l.isBlank()).toList();
+        assertEquals(selectedCount + 1, selectedLines.size());
     }
 }

@@ -21,6 +21,8 @@ public class AdminAnalyticsDTO {
     private List<MonthlyCount> applicationsByMonth;
     private List<MonthlyCount> placementsByMonth;
     private List<MonthlyCount> userGrowth;
+    private List<MonthlyCount> studentGrowth;
+    private List<MonthlyCount> recruiterGrowth;
     private List<CompanyJobs> topCompanies;
     private Map<String, Long> jobsByType;
 

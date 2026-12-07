@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 /**
- * Company representation for admin company management.
+ * Company representation for unified admin company management.
  */
 @Data
 @NoArgsConstructor
@@ -23,9 +23,13 @@ public class AdminCompanyDTO {
     private String description;
     private String logo;
     private LocalDateTime createdAt;
+    private Long recruiterId;
+    private String recruiterName;
     private String recruiterEmail;
     private String companySize;
     private boolean demoData;
     private String demoBatchId;
     private long jobCount;
+    private long activeJobCount;
+    private long applicationCount;
 }

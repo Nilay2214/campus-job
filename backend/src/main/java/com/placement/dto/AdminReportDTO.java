@@ -38,6 +38,7 @@ public class AdminReportDTO {
     public static class JobRow {
         private Long jobId;
         private String title;
+        private Long companyId;
         private String companyName;
         private long applicationCount;
         private String status;

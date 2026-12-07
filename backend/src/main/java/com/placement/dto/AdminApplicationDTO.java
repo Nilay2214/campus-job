@@ -19,12 +19,14 @@ public class AdminApplicationDTO {
     private Long studentUserId;
     private String studentName;
     private String studentEmail;
+    private String collegeName;
     private String branch;
     private String cgpa;
     private boolean hasResume;
     private Long jobId;
     private String jobTitle;
     private String jobStatus;
+    private Long recruiterId;
     private Long companyId;
     private String companyName;
     private boolean practiceApplication;

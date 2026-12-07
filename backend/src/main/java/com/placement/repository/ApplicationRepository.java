@@ -45,11 +45,21 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     @Query("SELECT a.job.id, COUNT(DISTINCT a.id) FROM Application a WHERE a.job IS NOT NULL GROUP BY a.job.id")
     List<Object[]> countApplicationsPerJob();
 
+    @Query("SELECT a.student.id, COUNT(DISTINCT a.id) FROM Application a WHERE a.student IS NOT NULL GROUP BY a.student.id")
+    List<Object[]> countApplicationsPerStudent();
+
+    @Query("SELECT a.job.company.id, COUNT(DISTINCT a.id) FROM Application a WHERE a.job IS NOT NULL AND a.job.company IS NOT NULL GROUP BY a.job.company.id")
+    List<Object[]> countApplicationsPerCompany();
+
+    @Query("SELECT a.job.recruiter.id, COUNT(DISTINCT a.id) FROM Application a WHERE a.job IS NOT NULL AND a.job.recruiter IS NOT NULL GROUP BY a.job.recruiter.id")
+    List<Object[]> countApplicationsPerRecruiter();
+
     @Query("SELECT a FROM Application a "
             + "LEFT JOIN FETCH a.student s "
             + "LEFT JOIN FETCH s.user "
             + "LEFT JOIN FETCH a.job j "
-            + "LEFT JOIN FETCH j.company")
+            + "LEFT JOIN FETCH j.company "
+            + "LEFT JOIN FETCH j.recruiter")
     List<Application> findAllWithDetails();
 
     @Query("SELECT a FROM Application a "

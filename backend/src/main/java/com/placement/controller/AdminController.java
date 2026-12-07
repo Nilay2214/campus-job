@@ -59,17 +59,31 @@ public class AdminController {
 
     @GetMapping("/users")
     @Operation(summary = "List platform users",
-            description = "Returns all users with optional role, enabled status, and keyword filters.")
+            description = "Returns enriched user records with optional role, enabled status, month, and keyword filters.")
     public ResponseEntity<List<AdminUserDTO>> listUsers(
             @RequestParam(required = false) String role,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String search) {
-        boolean hasFilter = (role != null && !role.isBlank())
-                || (status != null && !status.isBlank())
-                || (search != null && !search.isBlank());
-        return ResponseEntity.ok(hasFilter
-                ? adminService.listUsersFiltered(role, status, search)
-                : adminService.listUsers());
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDirection) {
+        return ResponseEntity.ok(adminService.listUsersFiltered(role, status, month, search, sortBy, sortDirection));
+    }
+
+    @GetMapping("/users/paged")
+    @Operation(summary = "List platform users (paginated)",
+            description = "Server-side filtered and paginated list of users across students, recruiters, and admins.")
+    public ResponseEntity<Page<AdminUserDTO>> listUsersPaged(
+            @RequestParam(required = false) String role,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int pageNumber,
+            @RequestParam(defaultValue = "10") int pageSize,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDirection) {
+        return ResponseEntity.ok(adminService.listUsersPaged(
+                role, status, month, search, pageNumber, pageSize, sortBy, sortDirection));
     }
 
     @GetMapping("/users/{id}")
@@ -84,8 +98,11 @@ public class AdminController {
     public ResponseEntity<byte[]> exportUsersCsv(
             @RequestParam(required = false) String role,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String search) {
-        return csvResponse(adminService.exportUsersCsv(role, status, search),
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "id") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDirection) {
+        return csvResponse(adminService.exportUsersCsv(role, status, month, search, sortBy, sortDirection),
                 "campusjobs-users-" + LocalDate.now() + ".csv");
     }
 
@@ -100,13 +117,24 @@ public class AdminController {
 
     @GetMapping("/companies")
     @Operation(summary = "List platform companies",
-            description = "Returns all registered companies with job counts and optional search filtering.")
+            description = "Returns all registered companies with job counts, active job counts, and application counts.")
     public ResponseEntity<List<AdminCompanyDTO>> listCompanies(
-            @RequestParam(required = false) String search) {
-        boolean hasSearch = search != null && !search.isBlank();
-        return ResponseEntity.ok(hasSearch
-                ? adminService.listCompaniesFiltered(search)
-                : adminService.listCompanies());
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDirection) {
+        return ResponseEntity.ok(adminService.listCompaniesFiltered(search, sortBy, sortDirection));
+    }
+
+    @GetMapping("/companies/paged")
+    @Operation(summary = "List platform companies (paginated)",
+            description = "Server-side filtered and paginated list of companies.")
+    public ResponseEntity<Page<AdminCompanyDTO>> listCompaniesPaged(
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int pageNumber,
+            @RequestParam(defaultValue = "10") int pageSize,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDirection) {
+        return ResponseEntity.ok(adminService.listCompaniesPaged(search, pageNumber, pageSize, sortBy, sortDirection));
     }
 
     @GetMapping("/companies/{id}")
@@ -118,8 +146,10 @@ public class AdminController {
     @GetMapping("/companies/export")
     @Operation(summary = "Export filtered companies CSV")
     public ResponseEntity<byte[]> exportCompaniesCsv(
-            @RequestParam(required = false) String search) {
-        return csvResponse(adminService.exportCompaniesCsv(search),
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "createdAt") String sortBy,
+            @RequestParam(defaultValue = "desc") String sortDirection) {
+        return csvResponse(adminService.exportCompaniesCsv(search, sortBy, sortDirection),
                 "campusjobs-companies-" + LocalDate.now() + ".csv");
     }
 
@@ -130,13 +160,14 @@ public class AdminController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String employmentType,
             @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) Long recruiterId,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int pageNumber,
             @RequestParam(defaultValue = "10") int pageSize,
             @RequestParam(defaultValue = "createdAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDirection) {
         return ResponseEntity.ok(adminService.listJobs(
-                status, employmentType, companyId, search, pageNumber, pageSize, sortBy, sortDirection));
+                status, employmentType, companyId, recruiterId, search, pageNumber, pageSize, sortBy, sortDirection));
     }
 
     @GetMapping("/jobs/{id}")
@@ -151,10 +182,12 @@ public class AdminController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String employmentType,
             @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) Long recruiterId,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "createdAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDirection) {
-        return csvResponse(adminService.exportJobsCsv(status, employmentType, companyId, search, sortBy, sortDirection),
+        return csvResponse(adminService.exportJobsCsv(
+                        status, employmentType, companyId, recruiterId, search, sortBy, sortDirection),
                 "campusjobs-jobs-" + LocalDate.now() + ".csv");
     }
 
@@ -166,6 +199,7 @@ public class AdminController {
             @RequestParam(required = false) Long jobId,
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long studentUserId,
+            @RequestParam(required = false) Long recruiterId,
             @RequestParam(required = false) String month,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int pageNumber,
@@ -173,7 +207,8 @@ public class AdminController {
             @RequestParam(defaultValue = "appliedAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDirection) {
         return ResponseEntity.ok(adminService.listApplications(
-                status, jobId, companyId, studentUserId, month, search, pageNumber, pageSize, sortBy, sortDirection));
+                status, jobId, companyId, studentUserId, recruiterId, month, search,
+                pageNumber, pageSize, sortBy, sortDirection));
     }
 
     @GetMapping("/applications/{id}")
@@ -189,12 +224,13 @@ public class AdminController {
             @RequestParam(required = false) Long jobId,
             @RequestParam(required = false) Long companyId,
             @RequestParam(required = false) Long studentUserId,
+            @RequestParam(required = false) Long recruiterId,
             @RequestParam(required = false) String month,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "appliedAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDirection) {
         return csvResponse(adminService.exportApplicationsCsv(
-                        status, jobId, companyId, studentUserId, month, search, sortBy, sortDirection),
+                        status, jobId, companyId, studentUserId, recruiterId, month, search, sortBy, sortDirection),
                 "campusjobs-applications-" + LocalDate.now() + ".csv");
     }
 

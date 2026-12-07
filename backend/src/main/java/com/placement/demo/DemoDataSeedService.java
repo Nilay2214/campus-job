@@ -1,7 +1,6 @@
 package com.placement.demo;
 
 import com.placement.dto.DemoDataSeedSummary;
-import com.placement.entity.Application;
 import com.placement.entity.Company;
 import com.placement.entity.Job;
 import com.placement.entity.StudentProfile;
@@ -11,13 +10,16 @@ import com.placement.repository.CompanyRepository;
 import com.placement.repository.JobRepository;
 import com.placement.repository.StudentProfileRepository;
 import com.placement.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -34,13 +36,9 @@ import java.util.stream.Collectors;
  * Deterministic, idempotent demonstration dataset seeder with dry-run planning
  * and batch-scoped rollback isolation.
  *
- * <p>Guarantees:
- * <ul>
- *   <li>Never emits registration/welcome/verification emails or triggers SMS/OTP flows.</li>
- *   <li>Never marks demo users active for authentication ({@code enabled=false}, {@code demoData=true},
- *       {@code phoneNumber=null}, {@code phoneVerified=false}).</li>
- *   <li>Never modifies or deletes genuine ({@code is_demo_data=false}) database records.</li>
- * </ul>
+ * <p>Uses multi-row SQL inserts via {@link JdbcTemplate} in bounded chunks (instead of
+ * 2,400+ sequential Hibernate identity round-trips) so remote cloud seeding on TiDB
+ * finishes in a couple of seconds without exceeding proxy HTTP timeouts.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -48,7 +46,7 @@ import java.util.stream.Collectors;
 public class DemoDataSeedService {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-    private static final int BATCH_SIZE = 100;
+    private static final int MULTI_ROW_CHUNK = 200;
     private static final List<String> APPLICATION_STATUSES = List.of(
             "PENDING", "PENDING", "PENDING", "PENDING",
             "SHORTLISTED", "SHORTLISTED", "SHORTLISTED",
@@ -62,6 +60,79 @@ public class DemoDataSeedService {
     private final JobRepository jobRepository;
     private final ApplicationRepository applicationRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbcTemplate;
+    private final EntityManager entityManager;
+
+    private record PendingUserRow(
+            String fullName,
+            String email,
+            String passwordHash,
+            String role,
+            String batchId,
+            LocalDateTime createdAt
+    ) {
+    }
+
+    private record PendingProfileRow(
+            Long userId,
+            String fullName,
+            String department,
+            String branch,
+            String cgpa,
+            String skills,
+            String graduationYear,
+            String linkedInUrl,
+            String githubUrl,
+            String portfolioUrl,
+            String address,
+            String aboutMe,
+            String collegeName,
+            String preferredRole,
+            String batchId
+    ) {
+    }
+
+    private record PendingCompanyRow(
+            String name,
+            String industry,
+            String website,
+            String location,
+            String description,
+            String companySize,
+            LocalDateTime createdAt,
+            Long recruiterUserId,
+            String batchId
+    ) {
+    }
+
+    private record PendingJobRow(
+            String title,
+            String description,
+            String eligibility,
+            String requiredSkills,
+            String location,
+            java.math.BigDecimal salaryMin,
+            java.math.BigDecimal salaryMax,
+            String employmentType,
+            String workMode,
+            String experience,
+            LocalDateTime deadline,
+            String status,
+            LocalDateTime createdAt,
+            Long companyId,
+            Long recruiterUserId,
+            String batchId
+    ) {
+    }
+
+    private record PendingApplicationRow(
+            Long studentId,
+            Long jobId,
+            String status,
+            LocalDateTime appliedAt,
+            String batchId
+    ) {
+    }
 
     public String normalizeBatchId(String rawBatchId) {
         if (rawBatchId == null || rawBatchId.isBlank()) {
@@ -95,12 +166,14 @@ public class DemoDataSeedService {
                 .filter(Objects::nonNull)
                 .toList();
 
-        Set<Long> existingProfileUserIds = existingStudentUserIds.isEmpty()
-                ? Set.of()
-                : studentProfileRepository.findByUserIdIn(existingStudentUserIds).stream()
-                        .map(sp -> sp.getUser() != null ? sp.getUser().getId() : null)
-                        .filter(Objects::nonNull)
-                        .collect(Collectors.toSet());
+        List<StudentProfile> existingProfiles = existingStudentUserIds.isEmpty()
+                ? List.of()
+                : studentProfileRepository.findByUserIdIn(existingStudentUserIds);
+
+        Set<Long> existingProfileUserIds = existingProfiles.stream()
+                .map(sp -> sp.getUser() != null ? sp.getUser().getId() : null)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
 
         Map<String, Company> existingCompaniesByName = companyRepository.findByNameIn(companyNames).stream()
                 .collect(Collectors.toMap(Company::getName, Function.identity(), (a, b) -> a));
@@ -110,12 +183,10 @@ public class DemoDataSeedService {
                 .map(j -> jobNaturalKey(j.getCompany() != null ? j.getCompany().getName() : "", j.getTitle()))
                 .collect(Collectors.toSet());
 
-        List<Long> existingProfileIds = existingStudentUserIds.isEmpty()
-                ? List.of()
-                : studentProfileRepository.findByUserIdIn(existingStudentUserIds).stream()
-                        .map(StudentProfile::getId)
-                        .filter(Objects::nonNull)
-                        .toList();
+        List<Long> existingProfileIds = existingProfiles.stream()
+                .map(StudentProfile::getId)
+                .filter(Objects::nonNull)
+                .toList();
 
         Set<String> existingAppKeys = existingProfileIds.isEmpty()
                 ? Set.of()
@@ -163,8 +234,7 @@ public class DemoDataSeedService {
         if (existingDemoJobs.isEmpty() || existingProfileIds.isEmpty()) {
             applicationsToInsert = IndianDemoCatalog.TARGET_APPLICATIONS;
         } else {
-            Map<String, StudentProfile> profileByEmail = studentProfileRepository.findByUserIdIn(existingStudentUserIds)
-                    .stream()
+            Map<String, StudentProfile> profileByEmail = existingProfiles.stream()
                     .filter(sp -> sp.getUser() != null)
                     .collect(Collectors.toMap(sp -> sp.getUser().getEmail().toLowerCase(), Function.identity(), (a, b) -> a));
             Map<String, Job> jobByNaturalKey = existingDemoJobs.stream()
@@ -234,61 +304,54 @@ public class DemoDataSeedService {
         userRepository.findByEmailIn(allUserEmails)
                 .forEach(u -> usersByEmail.put(u.getEmail().toLowerCase(), u));
 
-        // 1. Insert missing demo students & recruiters in batches (existing genuine/prior accounts preserved)
-        List<User> newStudentsToSave = new ArrayList<>();
+        // 1. Multi-row insert missing demo students & recruiters
+        List<PendingUserRow> pendingUsers = new ArrayList<>();
+        int newStudentsCount = 0;
+        int newRecruitersCount = 0;
         int studentsSkipped = 0;
+        int recruitersSkipped = 0;
+
         for (int i = 0; i < IndianDemoCatalog.TARGET_STUDENTS; i++) {
             String email = studentEmails.get(i);
             if (usersByEmail.containsKey(email)) {
                 studentsSkipped++;
                 continue;
             }
-            newStudentsToSave.add(User.builder()
-                    .fullName(indianFullName(i, 7))
-                    .email(email)
-                    .phoneNumber(null)
-                    .pendingPhoneNumber(null)
-                    .phoneVerified(false)
-                    .onboardingCompleted(Boolean.TRUE)
-                    .password(unguessablePasswordHash)
-                    .role(User.Role.STUDENT)
-                    .enabled(false)
-                    .emailVerified(Boolean.TRUE)
-                    .demoData(true)
-                    .demoBatchId(batchId)
-                    .createdAt(now.minusDays(145 - (i % 130)))
-                    .build());
+            newStudentsCount++;
+            pendingUsers.add(new PendingUserRow(
+                    indianFullName(i, 7),
+                    email,
+                    unguessablePasswordHash,
+                    User.Role.STUDENT.name(),
+                    batchId,
+                    now.minusDays(145 - (i % 130))
+            ));
         }
 
-        List<User> newRecruitersToSave = new ArrayList<>();
-        int recruitersSkipped = 0;
         for (int i = 0; i < IndianDemoCatalog.TARGET_RECRUITERS; i++) {
             String email = recruiterEmails.get(i);
             if (usersByEmail.containsKey(email)) {
                 recruitersSkipped++;
                 continue;
             }
-            newRecruitersToSave.add(User.builder()
-                    .fullName(indianFullName(i + 550, 11))
-                    .email(email)
-                    .phoneNumber(null)
-                    .pendingPhoneNumber(null)
-                    .phoneVerified(false)
-                    .onboardingCompleted(Boolean.TRUE)
-                    .password(unguessablePasswordHash)
-                    .role(User.Role.RECRUITER)
-                    .enabled(false)
-                    .emailVerified(Boolean.TRUE)
-                    .demoData(true)
-                    .demoBatchId(batchId)
-                    .createdAt(now.minusDays(150 - (i % 90)))
-                    .build());
+            newRecruitersCount++;
+            pendingUsers.add(new PendingUserRow(
+                    indianFullName(i + 550, 11),
+                    email,
+                    unguessablePasswordHash,
+                    User.Role.RECRUITER.name(),
+                    batchId,
+                    now.minusDays(150 - (i % 90))
+            ));
         }
 
-        saveInBatches(newStudentsToSave, userRepository).forEach(u -> usersByEmail.put(u.getEmail().toLowerCase(), u));
-        saveInBatches(newRecruitersToSave, userRepository).forEach(u -> usersByEmail.put(u.getEmail().toLowerCase(), u));
+        insertUsersBulk(pendingUsers);
+        if (!pendingUsers.isEmpty()) {
+            userRepository.findByEmailIn(allUserEmails)
+                    .forEach(u -> usersByEmail.put(u.getEmail().toLowerCase(), u));
+        }
 
-        // 2. Insert missing demo StudentProfiles
+        // 2. Multi-row insert missing demo StudentProfiles
         List<Long> studentUserIds = studentEmails.stream()
                 .map(usersByEmail::get)
                 .filter(Objects::nonNull)
@@ -296,20 +359,16 @@ public class DemoDataSeedService {
                 .toList();
 
         Map<Long, StudentProfile> profileByUserId = new HashMap<>();
-        studentProfileRepository.findByUserIdIn(studentUserIds)
-                .forEach(sp -> {
-                    if (sp.getUser() != null) {
-                        profileByUserId.put(sp.getUser().getId(), sp);
-                    }
-                });
+        studentProfileRepository.findByUserIdIn(studentUserIds).forEach(sp -> {
+            if (sp.getUser() != null) {
+                profileByUserId.put(sp.getUser().getId(), sp);
+            }
+        });
 
-        List<StudentProfile> profilesToSave = new ArrayList<>();
-        List<StudentProfile> orderedStudentProfiles = new ArrayList<>(IndianDemoCatalog.TARGET_STUDENTS);
+        List<PendingProfileRow> pendingProfiles = new ArrayList<>();
         for (int i = 0; i < IndianDemoCatalog.TARGET_STUDENTS; i++) {
             User studentUser = usersByEmail.get(studentEmails.get(i));
-            StudentProfile existingProfile = profileByUserId.get(studentUser.getId());
-            if (existingProfile != null) {
-                orderedStudentProfiles.add(existingProfile);
+            if (profileByUserId.containsKey(studentUser.getId())) {
                 continue;
             }
             IndianDemoCatalog.CityState cityState = IndianDemoCatalog.CITIES.get(i % IndianDemoCatalog.CITIES.size());
@@ -319,43 +378,46 @@ public class DemoDataSeedService {
             String cgpa = String.format(java.util.Locale.ROOT, "%.2f", 6.50 + ((i * 17) % 315) / 100.0);
             String slug = "demo-student-" + String.format("%04d", i + 1);
 
-            StudentProfile sp = StudentProfile.builder()
-                    .user(studentUser)
-                    .fullName(studentUser.getFullName())
-                    .phone(null)
-                    .department(track.degreeDepartment())
-                    .branch(track.branch())
-                    .cgpa(cgpa)
-                    .skills(track.skills())
-                    .graduationYear(gradYear)
-                    .collegeName(college)
-                    .preferredRole(track.preferredRole())
-                    .address(cityState.formatted())
-                    .aboutMe("Final-year " + track.degreeDepartment() + " student at " + college
-                            + " seeking " + track.preferredRole() + " opportunities.")
-                    .linkedInUrl("https://" + IndianDemoCatalog.DEMO_EMAIL_DOMAIN + "/in/" + slug)
-                    .githubUrl("https://" + IndianDemoCatalog.DEMO_EMAIL_DOMAIN + "/gh/" + slug)
-                    .portfolioUrl("https://" + IndianDemoCatalog.DEMO_EMAIL_DOMAIN + "/portfolio/" + slug)
-                    .demoData(true)
-                    .demoBatchId(batchId)
-                    .build();
-            profilesToSave.add(sp);
-            orderedStudentProfiles.add(sp);
+            pendingProfiles.add(new PendingProfileRow(
+                    studentUser.getId(),
+                    studentUser.getFullName(),
+                    track.degreeDepartment(),
+                    track.branch(),
+                    cgpa,
+                    track.skills(),
+                    gradYear,
+                    "https://" + IndianDemoCatalog.DEMO_EMAIL_DOMAIN + "/in/" + slug,
+                    "https://" + IndianDemoCatalog.DEMO_EMAIL_DOMAIN + "/gh/" + slug,
+                    "https://" + IndianDemoCatalog.DEMO_EMAIL_DOMAIN + "/portfolio/" + slug,
+                    cityState.formatted(),
+                    "Final-year " + track.degreeDepartment() + " student at " + college
+                            + " seeking " + track.preferredRole() + " opportunities.",
+                    college,
+                    track.preferredRole(),
+                    batchId
+            ));
         }
-        List<StudentProfile> savedProfiles = saveInBatches(profilesToSave, studentProfileRepository);
-        savedProfiles.forEach(sp -> profileByUserId.put(sp.getUser().getId(), sp));
 
-        orderedStudentProfiles.clear();
+        insertProfilesBulk(pendingProfiles);
+        if (!pendingProfiles.isEmpty()) {
+            studentProfileRepository.findByUserIdIn(studentUserIds).forEach(sp -> {
+                if (sp.getUser() != null) {
+                    profileByUserId.put(sp.getUser().getId(), sp);
+                }
+            });
+        }
+
+        List<StudentProfile> orderedStudentProfiles = new ArrayList<>(IndianDemoCatalog.TARGET_STUDENTS);
         for (int i = 0; i < IndianDemoCatalog.TARGET_STUDENTS; i++) {
             orderedStudentProfiles.add(profileByUserId.get(usersByEmail.get(studentEmails.get(i)).getId()));
         }
 
-        // 3. Insert missing fictional Indian Companies owned by demo recruiters
+        // 3. Multi-row insert missing fictional Indian Companies
         Map<String, Company> companyByName = new HashMap<>();
         companyRepository.findByNameIn(companyNames)
                 .forEach(c -> companyByName.put(c.getName(), c));
 
-        List<Company> companiesToSave = new ArrayList<>();
+        List<PendingCompanyRow> pendingCompanies = new ArrayList<>();
         int companiesSkipped = 0;
         for (int i = 0; i < IndianDemoCatalog.TARGET_COMPANIES; i++) {
             String companyName = companyNames.get(i);
@@ -369,43 +431,42 @@ public class DemoDataSeedService {
             String size = IndianDemoCatalog.COMPANY_SIZES.get(i % IndianDemoCatalog.COMPANY_SIZES.size());
             String designation = IndianDemoCatalog.RECRUITER_DESIGNATIONS.get(i % IndianDemoCatalog.RECRUITER_DESIGNATIONS.size());
 
-            companiesToSave.add(Company.builder()
-                    .name(companyName)
-                    .industry(industry)
-                    .website("https://company" + String.format("%04d", i + 1) + "." + IndianDemoCatalog.DEMO_EMAIL_DOMAIN)
-                    .location(cityState.formatted())
-                    .companySize(size)
-                    .description(companyName + " is a fictional demonstration engineering organization in "
+            pendingCompanies.add(new PendingCompanyRow(
+                    companyName,
+                    industry,
+                    "https://company" + String.format("%04d", i + 1) + "." + IndianDemoCatalog.DEMO_EMAIL_DOMAIN,
+                    cityState.formatted(),
+                    companyName + " is a fictional demonstration engineering organization in "
                             + industry + " headquartered in " + cityState.city() + ". Recruiter contact: "
-                            + recruiter.getFullName() + " (" + designation + ").")
-                    .recruiter(recruiter)
-                    .demoData(true)
-                    .demoBatchId(batchId)
-                    .createdAt(now.minusDays(140 - (i % 80)))
-                    .build());
+                            + recruiter.getFullName() + " (" + designation + ").",
+                    size,
+                    now.minusDays(140 - (i % 80)),
+                    recruiter.getId(),
+                    batchId
+            ));
         }
-        saveInBatches(companiesToSave, companyRepository).forEach(c -> companyByName.put(c.getName(), c));
 
-        // 4. Insert missing demo Job postings (180 total: 150 ACTIVE, 20 CLOSED, 10 DRAFT)
+        insertCompaniesBulk(pendingCompanies);
+        if (!pendingCompanies.isEmpty()) {
+            companyRepository.findByNameIn(companyNames)
+                    .forEach(c -> companyByName.put(c.getName(), c));
+        }
+
+        // 4. Multi-row insert missing demo Job postings (180 total: 150 ACTIVE, 20 CLOSED, 10 DRAFT)
         Map<String, Job> existingJobsByKey = new HashMap<>();
         jobRepository.findByDemoDataTrueAndDemoBatchId(batchId).forEach(j -> {
             String cName = j.getCompany() != null ? j.getCompany().getName() : "";
             existingJobsByKey.put(jobNaturalKey(cName, j.getTitle()), j);
         });
 
-        List<Job> jobsToSave = new ArrayList<>();
-        List<Job> orderedAllJobs = new ArrayList<>(IndianDemoCatalog.TARGET_JOBS);
+        List<PendingJobRow> pendingJobs = new ArrayList<>();
         int jobsSkipped = 0;
-
         for (int k = 0; k < IndianDemoCatalog.TARGET_JOBS; k++) {
             int companyIdx = k % IndianDemoCatalog.TARGET_COMPANIES;
             String companyName = companyNames.get(companyIdx);
             IndianDemoCatalog.JobTemplate template = selectJobTemplate(k, companyIdx);
             String key = jobNaturalKey(companyName, template.title());
-
-            Job existing = existingJobsByKey.get(key);
-            if (existing != null) {
-                orderedAllJobs.add(existing);
+            if (existingJobsByKey.containsKey(key)) {
                 jobsSkipped++;
                 continue;
             }
@@ -419,39 +480,42 @@ public class DemoDataSeedService {
                     ? now.minusDays(2 + (k % 20))
                     : now.plusDays(30 + (k % 90));
 
-            Job job = Job.builder()
-                    .title(template.title())
-                    .description("[Demo Listing] " + template.description() + " Location: " + hub.formatted() + ".")
-                    .eligibility(template.eligibility())
-                    .requiredSkills(template.requiredSkills())
-                    .salaryMin(template.salaryMin())
-                    .salaryMax(template.salaryMax())
-                    .location(hub.city())
-                    .employmentType(template.employmentType())
-                    .workMode(template.workMode())
-                    .experience(template.experience())
-                    .deadline(deadline)
-                    .status(status)
-                    .createdAt(createdAt)
-                    .company(company)
-                    .recruiter(recruiter)
-                    .demoData(true)
-                    .demoBatchId(batchId)
-                    .build();
-            jobsToSave.add(job);
-            orderedAllJobs.add(job);
+            pendingJobs.add(new PendingJobRow(
+                    template.title(),
+                    "[Demo Listing] " + template.description() + " Location: " + hub.formatted() + ".",
+                    template.eligibility(),
+                    template.requiredSkills(),
+                    hub.city(),
+                    template.salaryMin(),
+                    template.salaryMax(),
+                    template.employmentType(),
+                    template.workMode(),
+                    template.experience(),
+                    deadline,
+                    status,
+                    createdAt,
+                    company.getId(),
+                    recruiter != null ? recruiter.getId() : null,
+                    batchId
+            ));
         }
-        saveInBatches(jobsToSave, jobRepository).forEach(j ->
-                existingJobsByKey.put(jobNaturalKey(j.getCompany().getName(), j.getTitle()), j));
 
-        orderedAllJobs.clear();
+        insertJobsBulk(pendingJobs);
+        if (!pendingJobs.isEmpty()) {
+            jobRepository.findByDemoDataTrueAndDemoBatchId(batchId).forEach(j -> {
+                String cName = j.getCompany() != null ? j.getCompany().getName() : "";
+                existingJobsByKey.put(jobNaturalKey(cName, j.getTitle()), j);
+            });
+        }
+
+        List<Job> orderedAllJobs = new ArrayList<>(IndianDemoCatalog.TARGET_JOBS);
         for (int k = 0; k < IndianDemoCatalog.TARGET_JOBS; k++) {
             int companyIdx = k % IndianDemoCatalog.TARGET_COMPANIES;
             IndianDemoCatalog.JobTemplate template = selectJobTemplate(k, companyIdx);
             orderedAllJobs.add(existingJobsByKey.get(jobNaturalKey(companyNames.get(companyIdx), template.title())));
         }
 
-        // 5. Insert missing Applications (~1,000 unique student-job submissions on non-DRAFT jobs)
+        // 5. Multi-row insert missing Applications (1,000 unique student-job submissions)
         List<Long> orderedProfileIds = orderedStudentProfiles.stream()
                 .map(StudentProfile::getId)
                 .toList();
@@ -462,8 +526,8 @@ public class DemoDataSeedService {
             }
         });
 
-        int eligibleJobCount = IndianDemoCatalog.TARGET_JOBS - 10; // First 170 are ACTIVE/CLOSED
-        List<Application> applicationsToSave = new ArrayList<>();
+        int eligibleJobCount = IndianDemoCatalog.TARGET_JOBS - 10;
+        List<PendingApplicationRow> pendingApps = new ArrayList<>();
         int appsSkipped = 0;
         for (int i = 0; i < IndianDemoCatalog.TARGET_APPLICATIONS; i++) {
             int studentIdx = i % IndianDemoCatalog.TARGET_STUDENTS;
@@ -477,27 +541,29 @@ public class DemoDataSeedService {
             }
             String appStatus = APPLICATION_STATUSES.get((i * 3 + studentIdx) % APPLICATION_STATUSES.size());
             LocalDateTime minAppliedAt = job.getCreatedAt() != null ? job.getCreatedAt().plusHours(6) : now.minusDays(30);
-            LocalDateTime candidateAppliedAt = minAppliedAt.plusDays((i % 25));
+            LocalDateTime candidateAppliedAt = minAppliedAt.plusDays(i % 25);
             LocalDateTime appliedAt = candidateAppliedAt.isAfter(now) ? now.minusHours(1 + (i % 48)) : candidateAppliedAt;
 
-            applicationsToSave.add(Application.builder()
-                    .student(student)
-                    .job(job)
-                    .status(appStatus)
-                    .appliedAt(appliedAt)
-                    .demoData(true)
-                    .demoBatchId(batchId)
-                    .build());
+            pendingApps.add(new PendingApplicationRow(
+                    student.getId(),
+                    job.getId(),
+                    appStatus,
+                    appliedAt,
+                    batchId
+            ));
         }
-        saveInBatches(applicationsToSave, applicationRepository);
+
+        insertApplicationsBulk(pendingApps);
+        entityManager.flush();
+        entityManager.clear();
 
         long genuineUsers = userRepository.countByDemoDataFalse();
         long totalDemoUsers = userRepository.countByDemoDataTrueAndRole(User.Role.STUDENT)
                 + userRepository.countByDemoDataTrueAndRole(User.Role.RECRUITER);
 
         log.info("Demo seed completed [batchId={}]: students+={}, recruiters+={}, companies+={}, jobs+={}, applications+={}",
-                batchId, newStudentsToSave.size(), newRecruitersToSave.size(), companiesToSave.size(),
-                jobsToSave.size(), applicationsToSave.size());
+                batchId, newStudentsCount, newRecruitersCount, pendingCompanies.size(),
+                pendingJobs.size(), pendingApps.size());
 
         return DemoDataSeedSummary.builder()
                 .batchId(batchId)
@@ -508,12 +574,12 @@ public class DemoDataSeedService {
                 .targetCompanies(IndianDemoCatalog.TARGET_COMPANIES)
                 .targetJobs(IndianDemoCatalog.TARGET_JOBS)
                 .targetApplications(IndianDemoCatalog.TARGET_APPLICATIONS)
-                .studentsInserted(newStudentsToSave.size())
-                .studentProfilesInserted(profilesToSave.size())
-                .recruitersInserted(newRecruitersToSave.size())
-                .companiesInserted(companiesToSave.size())
-                .jobsInserted(jobsToSave.size())
-                .applicationsInserted(applicationsToSave.size())
+                .studentsInserted(newStudentsCount)
+                .studentProfilesInserted(pendingProfiles.size())
+                .recruitersInserted(newRecruitersCount)
+                .companiesInserted(pendingCompanies.size())
+                .jobsInserted(pendingJobs.size())
+                .applicationsInserted(pendingApps.size())
                 .studentsSkippedExisting(studentsSkipped)
                 .recruitersSkippedExisting(recruitersSkipped)
                 .companiesSkippedExisting(companiesSkipped)
@@ -528,7 +594,6 @@ public class DemoDataSeedService {
     @Transactional
     public DemoDataSeedSummary rollbackBatch(String rawBatchId) {
         String batchId = normalizeBatchId(rawBatchId);
-        // Strict reverse foreign-key deletion scoped strictly to is_demo_data=true AND demo_batch_id=:batchId
         int deletedApps = applicationRepository.deleteDemoBatch(batchId);
         int deletedJobs = jobRepository.deleteDemoBatch(batchId);
         int deletedCompanies = companyRepository.deleteDemoBatch(batchId);
@@ -557,13 +622,138 @@ public class DemoDataSeedService {
                 .build();
     }
 
-    private <T, ID> List<T> saveInBatches(List<T> items, org.springframework.data.jpa.repository.JpaRepository<T, ID> repository) {
-        List<T> saved = new ArrayList<>(items.size());
-        for (int start = 0; start < items.size(); start += BATCH_SIZE) {
-            int end = Math.min(start + BATCH_SIZE, items.size());
-            saved.addAll(repository.saveAll(items.subList(start, end)));
+    private void insertUsersBulk(List<PendingUserRow> rows) {
+        insertMultiRowChunks(
+                "INSERT INTO users (full_name, email, phone_number, pending_phone_number, phone_verified, "
+                        + "onboarding_completed, password, role, enabled, email_verified, token_version, "
+                        + "is_demo_data, demo_batch_id, created_at) VALUES ",
+                "(?, ?, NULL, NULL, false, true, ?, ?, false, true, 0, true, ?, ?)",
+                rows,
+                (row, args) -> {
+                    args.add(row.fullName());
+                    args.add(row.email());
+                    args.add(row.passwordHash());
+                    args.add(row.role());
+                    args.add(row.batchId());
+                    args.add(Timestamp.valueOf(row.createdAt()));
+                }
+        );
+    }
+
+    private void insertProfilesBulk(List<PendingProfileRow> rows) {
+        insertMultiRowChunks(
+                "INSERT INTO student_profiles (user_id, full_name, phone, department, branch, cgpa, resume_url, "
+                        + "skills, graduation_year, linked_in_url, github_url, portfolio_url, address, about_me, "
+                        + "college_name, preferred_role, is_demo_data, demo_batch_id) VALUES ",
+                "(?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, ?)",
+                rows,
+                (row, args) -> {
+                    args.add(row.userId());
+                    args.add(row.fullName());
+                    args.add(row.department());
+                    args.add(row.branch());
+                    args.add(row.cgpa());
+                    args.add(row.skills());
+                    args.add(row.graduationYear());
+                    args.add(row.linkedInUrl());
+                    args.add(row.githubUrl());
+                    args.add(row.portfolioUrl());
+                    args.add(row.address());
+                    args.add(row.aboutMe());
+                    args.add(row.collegeName());
+                    args.add(row.preferredRole());
+                    args.add(row.batchId());
+                }
+        );
+    }
+
+    private void insertCompaniesBulk(List<PendingCompanyRow> rows) {
+        insertMultiRowChunks(
+                "INSERT INTO companies (name, industry, website, location, description, logo, company_size, "
+                        + "created_at, updated_at, recruiter_user_id, is_demo_data, demo_batch_id) VALUES ",
+                "(?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, true, ?)",
+                rows,
+                (row, args) -> {
+                    args.add(row.name());
+                    args.add(row.industry());
+                    args.add(row.website());
+                    args.add(row.location());
+                    args.add(row.description());
+                    args.add(row.companySize());
+                    args.add(Timestamp.valueOf(row.createdAt()));
+                    args.add(row.recruiterUserId());
+                    args.add(row.batchId());
+                }
+        );
+    }
+
+    private void insertJobsBulk(List<PendingJobRow> rows) {
+        insertMultiRowChunks(
+                "INSERT INTO jobs (title, description, eligibility, required_skills, location, salary_min, salary_max, "
+                        + "employment_type, work_mode, experience, deadline, status, created_at, updated_at, "
+                        + "company_id, recruiter_user_id, is_demo_data, demo_batch_id) VALUES ",
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, true, ?)",
+                rows,
+                (row, args) -> {
+                    args.add(row.title());
+                    args.add(row.description());
+                    args.add(row.eligibility());
+                    args.add(row.requiredSkills());
+                    args.add(row.location());
+                    args.add(row.salaryMin());
+                    args.add(row.salaryMax());
+                    args.add(row.employmentType());
+                    args.add(row.workMode());
+                    args.add(row.experience());
+                    args.add(Timestamp.valueOf(row.deadline()));
+                    args.add(row.status());
+                    args.add(Timestamp.valueOf(row.createdAt()));
+                    args.add(row.companyId());
+                    args.add(row.recruiterUserId());
+                    args.add(row.batchId());
+                }
+        );
+    }
+
+    private void insertApplicationsBulk(List<PendingApplicationRow> rows) {
+        insertMultiRowChunks(
+                "INSERT INTO applications (student_id, job_id, status, applied_at, is_demo_data, demo_batch_id) VALUES ",
+                "(?, ?, ?, ?, true, ?)",
+                rows,
+                (row, args) -> {
+                    args.add(row.studentId());
+                    args.add(row.jobId());
+                    args.add(row.status());
+                    args.add(Timestamp.valueOf(row.appliedAt()));
+                    args.add(row.batchId());
+                }
+        );
+    }
+
+    private <T> void insertMultiRowChunks(
+            String sqlPrefix,
+            String valueTuplePlaceholder,
+            List<T> rows,
+            java.util.function.BiConsumer<T, List<Object>> binder
+    ) {
+        if (rows == null || rows.isEmpty()) {
+            return;
         }
-        return saved;
+        for (int start = 0; start < rows.size(); start += MULTI_ROW_CHUNK) {
+            int end = Math.min(start + MULTI_ROW_CHUNK, rows.size());
+            List<T> chunk = rows.subList(start, end);
+            StringBuilder sql = new StringBuilder(sqlPrefix.length() + chunk.size() * (valueTuplePlaceholder.length() + 2));
+            sql.append(sqlPrefix);
+            List<Object> params = new ArrayList<>(chunk.size() * 16);
+            for (int i = 0; i < chunk.size(); i++) {
+                if (i > 0) {
+                    sql.append(", ");
+                }
+                sql.append(valueTuplePlaceholder);
+                binder.accept(chunk.get(i), params);
+            }
+            jdbcTemplate.update(sql.toString(), params.toArray());
+        }
     }
 
     private List<String> buildStudentEmails() {
@@ -614,7 +804,7 @@ public class DemoDataSeedService {
     }
 
     private IndianDemoCatalog.JobTemplate selectJobTemplate(int jobIndex, int companyIndex) {
-        int slot = jobIndex / IndianDemoCatalog.TARGET_COMPANIES; // 0, 1, or 2
+        int slot = jobIndex / IndianDemoCatalog.TARGET_COMPANIES;
         int templateIdx = (companyIndex + slot * 3) % IndianDemoCatalog.JOB_TEMPLATES.size();
         return IndianDemoCatalog.JOB_TEMPLATES.get(templateIdx);
     }

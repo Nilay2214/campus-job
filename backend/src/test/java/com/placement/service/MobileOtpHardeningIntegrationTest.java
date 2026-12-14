@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -97,7 +98,6 @@ class MobileOtpHardeningIntegrationTest {
         smsDailyUsageRepository.deleteAll();
         AuthService targetAuthService = AopTestUtils.getTargetObject(authService);
         ReflectionTestUtils.setField(targetAuthService, "dailySmsLimit", 100);
-        ReflectionTestUtils.setField(targetAuthService, "dailySmsSentCount", 0);
         ReflectionTestUtils.setField(targetAuthService, "allowedCountryCodes", "+91");
         reset(smsService, mailSender);
     }
@@ -228,7 +228,7 @@ class MobileOtpHardeningIntegrationTest {
         mobileOtpTokenRepository.save(MobileOtpToken.builder()
                 .phoneNumber(canonical)
                 .otpHash(authService.hmacSha256Otp(canonical, otp))
-                .expiry(LocalDateTime.now().minusMinutes(1))
+                .expiry(LocalDateTime.now(Clock.systemUTC()).minusMinutes(1))
                 .attempts(0)
                 .resendCount(0)
                 .used(false)

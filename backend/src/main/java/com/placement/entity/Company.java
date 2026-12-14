@@ -36,6 +36,7 @@ public class Company {
     private String description;
 
     private String logo; // URL to company logo
+
     private String companySize;
 
     @Column(name = "is_demo_data", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")

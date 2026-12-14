@@ -181,6 +181,8 @@ class AuthServiceTest {
                 .password("encodedPassword")
                 .role(User.Role.STUDENT)
                 .enabled(true)
+                .emailVerified(true)
+                .onboardingCompleted(null)
                 .build();
         when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
         when(jwtUtil.generateToken(any(UserDetails.class))).thenReturn("jwt-token");
@@ -194,16 +196,17 @@ class AuthServiceTest {
     }
 
     @Test
-    void processOAuthPostLogin_whenUserDoesNotExist_createsStudentUserAndReturnsToken() {
+    void processOAuthPostLogin_whenUserDoesNotExist_returnsRestrictedOnboardingToken() {
         when(userRepository.findByEmail("newgoogle@example.com")).thenReturn(Optional.empty());
         when(passwordEncoder.encode(anyString())).thenReturn("encodedRandomPass");
-        when(jwtUtil.generateToken(any())).thenReturn("jwt-google-student");
+        when(jwtUtil.generateOnboardingToken(anyString(), any())).thenReturn("onboarding-google-student");
 
         AuthResponse response = authService.processOAuthPostLogin("newgoogle@example.com", "Google Student", "sub123", "GOOGLE");
 
         assertNotNull(response);
         assertEquals("STUDENT", response.getRole());
-        assertEquals("jwt-google-student", response.getToken());
+        assertNull(response.getToken());
+        assertEquals("onboarding-google-student", response.getOnboardingToken());
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(userCaptor.capture());
@@ -222,6 +225,8 @@ class AuthServiceTest {
                 .fullName("Existing Recruiter")
                 .role(User.Role.RECRUITER)
                 .enabled(true)
+                .emailVerified(true)
+                .onboardingCompleted(null)
                 .build();
         when(userRepository.findByEmail("recruiter@example.com")).thenReturn(Optional.of(existing));
         when(jwtUtil.generateToken(any())).thenReturn("jwt-google-recruiter");
@@ -320,8 +325,8 @@ class AuthServiceTest {
     void requestMobileOtp_whenMaxResendsReached_throwsRateLimitExceededException() {
         MobileOtpToken exhaustedResends = MobileOtpToken.builder()
                 .phoneNumber("+919876543210")
-                .createdAt(LocalDateTime.now().minusSeconds(90))
-                .expiry(LocalDateTime.now().plusMinutes(3))
+                .createdAt(LocalDateTime.now(Clock.systemUTC()).minusSeconds(90))
+                .expiry(LocalDateTime.now(Clock.systemUTC()).plusMinutes(3))
                 .resendCount(3)
                 .used(false)
                 .build();
@@ -748,7 +753,7 @@ class AuthServiceTest {
                 .id(15L)
                 .phoneNumber("+919876543210")
                 .otpHash(hmacOtp("+919876543210", "123456"))
-                .expiry(LocalDateTime.now().minusMinutes(1)) // Expired 1 min ago
+                .expiry(LocalDateTime.now(Clock.systemUTC()).minusMinutes(1)) // Expired 1 min ago
                 .attempts(0)
                 .used(false)
                 .build();
@@ -970,8 +975,7 @@ class AuthServiceTest {
                 .build();
 
         when(loginAttemptService.isLocked("unverified@example.com")).thenReturn(false);
-        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
-                .thenReturn(mock(Authentication.class));
+        when(passwordEncoder.matches("StrongPass@123", "encoded")).thenReturn(true);
         when(userRepository.findByEmail("unverified@example.com")).thenReturn(Optional.of(unverified));
 
         assertThrows(EmailNotVerifiedException.class, () -> authService.login(request));

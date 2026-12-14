@@ -152,4 +152,3 @@ public class RecruiterJobController {
         return ResponseEntity.ok(recruiterService.listJobs(page, size, sortBy, direction, status, title));
     }
 }
-

@@ -70,6 +70,13 @@ const withSuspense = (element) => <Suspense fallback={<RouteFallback />}>{elemen
 const App = () => {
   const { isAuthenticated, role, user } = useAuth();
   const needsOnboarding = Boolean(isAuthenticated && user?.requiresPhoneOnboarding);
+  const hasOnboardingToken = (() => {
+    try {
+      return Boolean(localStorage.getItem('onboardingToken'));
+    } catch {
+      return false;
+    }
+  })();
   const defaultRoleHome =
     role === 'RECRUITER' ? '/recruiter/dashboard' : role === 'ADMIN' ? '/admin/dashboard' : '/dashboard';
 
@@ -126,12 +133,10 @@ const App = () => {
         <Route
           path="/onboarding/mobile"
           element={
-            isAuthenticated ? (
-              needsOnboarding ? (
-                <OnboardingMobilePage />
-              ) : (
-                <Navigate to={defaultRoleHome} replace />
-              )
+            hasOnboardingToken || needsOnboarding ? (
+              <OnboardingMobilePage />
+            ) : isAuthenticated ? (
+              <Navigate to={defaultRoleHome} replace />
             ) : (
               <Navigate to="/login" replace />
             )
@@ -295,4 +300,3 @@ const App = () => {
 };
 
 export default App;
-

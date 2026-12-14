@@ -10,9 +10,9 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import java.io.IOException;
 
 /**
- * Prevents newly created Google/Firebase accounts with incomplete mobile onboarding
- * from accessing protected student/recruiter/application workflows until a valid
- * mobile number has been submitted.
+ * Prevents accounts with incomplete mobile onboarding from accessing API workflows.
+ * Authentication endpoints are excluded in {@link WebMvcConfig}; onboarding endpoints
+ * validate their restricted token in the controller.
  */
 @Component
 public class OnboardingInterceptor implements HandlerInterceptor {

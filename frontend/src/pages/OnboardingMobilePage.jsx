@@ -16,14 +16,16 @@ import {
 
 const OnboardingMobilePage = () => {
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
   const [fieldError, setFieldError] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const navigate = useNavigate();
-  const { role, user, updateUser, logout } = useAuth();
+  const { user, login, logout } = useAuth();
 
-  const handleSubmit = async (e) => {
+  const handlePhoneSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
     setFormError('');
@@ -38,27 +40,42 @@ const OnboardingMobilePage = () => {
     setSaving(true);
     try {
       const data = await authService.completePhoneOnboarding(normalized);
-      updateUser({
-        requiresPhoneOnboarding: false,
-        pendingPhoneNumber: data?.pendingPhoneNumber ?? normalized,
-        phoneNumber: data?.phoneNumber ?? null,
-        phoneVerified: Boolean(data?.phoneVerified),
-      });
-      toast.success('Mobile number added! Welcome to CampusJobs.');
-      if (role === 'RECRUITER') {
-        navigate('/recruiter/dashboard', { replace: true });
-      } else if (role === 'ADMIN') {
-        navigate('/admin/dashboard', { replace: true });
-      } else {
-        navigate('/dashboard', { replace: true });
-      }
+      setPhoneNumber(normalized);
+      setOtpSent(true);
+      toast.success(data?.message || 'Verification code sent to your mobile number.');
     } catch (error) {
-      const msg = extractAuthErrorMessage(error, 'Unable to save mobile number. Please try again.');
+      const msg = extractAuthErrorMessage(error, 'Unable to send a verification code. Please try again.');
       if (error?.status === 400 && error?.details?.phoneNumber) {
         setFieldError(error.details.phoneNumber);
       } else {
         setFormError(msg);
       }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleOtpSubmit = async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    setFormError('');
+    setSaving(true);
+    try {
+      const data = await authService.verifyPhoneOnboardingOtp(phoneNumber, otp);
+      if (!data?.token || !data?.role) {
+        throw new Error('Phone verification did not return an authenticated session.');
+      }
+      login(data.token, data.role, {
+        role: data.role,
+        phoneNumber: data.phoneNumber || phoneNumber,
+        phoneVerified: true,
+        requiresPhoneOnboarding: false,
+      });
+      localStorage.removeItem('onboardingToken');
+      toast.success('Mobile number verified! Welcome to CampusJobs.');
+      navigate('/dashboard', { replace: true });
+    } catch (error) {
+      setFormError(extractAuthErrorMessage(error, 'Unable to verify the code. Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -88,36 +105,51 @@ const OnboardingMobilePage = () => {
         </Alert>
       ) : null}
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <Input
-          id="onboarding-phone"
-          label="Mobile Number"
-          type="tel"
-          required
-          autoComplete="tel"
-          value={phoneNumber}
-          onChange={(e) => {
-            setPhoneNumber(e.target.value);
-            if (fieldError) setFieldError('');
-          }}
-          placeholder="+91 9876543210"
-          leftIcon={<Phone className="h-4 w-4" />}
-          helperText="Default country code is India (+91). Stored as unverified contact until verified by OTP."
-          error={fieldError}
-          disabled={saving}
-        />
+      {!otpSent ? (
+        <form onSubmit={handlePhoneSubmit} noValidate className="space-y-4">
+          <Input
+            id="onboarding-phone"
+            label="Mobile Number"
+            type="tel"
+            required
+            autoComplete="tel"
+            value={phoneNumber}
+            onChange={(e) => {
+              setPhoneNumber(e.target.value);
+              if (fieldError) setFieldError('');
+            }}
+            placeholder="+91 9876543210"
+            leftIcon={<Phone className="h-4 w-4" />}
+            helperText="Default country code is India (+91). You must verify this number before continuing."
+            error={fieldError}
+            disabled={saving}
+          />
 
-        <Button
-          type="submit"
-          variant="primary"
-          loading={saving}
-          disabled={saving}
-          className="w-full min-h-[44px]"
-        >
-          <span>{saving ? 'Saving Mobile Number...' : 'Continue to Dashboard'}</span>
-          {!saving ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : null}
-        </Button>
-      </form>
+          <Button type="submit" variant="primary" loading={saving} disabled={saving} className="w-full min-h-[44px]">
+            <span>{saving ? 'Sending Code...' : 'Send Verification Code'}</span>
+            {!saving ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : null}
+          </Button>
+        </form>
+      ) : (
+        <form onSubmit={handleOtpSubmit} noValidate className="space-y-4">
+          <Input
+            id="onboarding-phone-otp"
+            label="Verification Code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            required
+            value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="6-digit code"
+            disabled={saving}
+          />
+          <Button type="submit" variant="primary" loading={saving} disabled={saving || otp.length !== 6} className="w-full min-h-[44px]">
+            <span>{saving ? 'Verifying...' : 'Verify and Continue'}</span>
+            {!saving ? <ShieldCheck className="h-4 w-4" aria-hidden="true" /> : null}
+          </Button>
+        </form>
+      )}
 
       <div className="mt-6 flex items-center justify-between border-t border-[#E2E8F0] pt-4 text-xs text-[#64748B]">
         <span>Wrong Google account?</span>

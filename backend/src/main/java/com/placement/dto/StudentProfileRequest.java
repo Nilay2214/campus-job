@@ -10,7 +10,6 @@ import lombok.Data;
 
 @Data
 public class StudentProfileRequest {
-
     @NotBlank(message = "Full name is required")
     @Size(max = 120, message = "Full name must be at most 120 characters")
     private String fullName;
@@ -27,6 +26,8 @@ public class StudentProfileRequest {
     @DecimalMin(value = "0.0", inclusive = true, message = "CGPA must be at least 0.0")
     @DecimalMax(value = "10.0", inclusive = true, message = "CGPA must be at most 10.0")
     private String cgpa;
+
+    private String resumeUrl;
 
     @Size(max = 255, message = "Skills must be at most 255 characters")
     private String skills;

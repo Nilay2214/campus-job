@@ -85,7 +85,6 @@ class AccountPhoneLinkingIntegrationTest {
         smsDailyUsageRepository.deleteAll();
         AuthService target = AopTestUtils.getTargetObject(authService);
         ReflectionTestUtils.setField(target, "dailySmsLimit", 100);
-        ReflectionTestUtils.setField(target, "dailySmsSentCount", 0);
         ReflectionTestUtils.setField(target, "allowedCountryCodes", "+91");
         reset(smsService);
         when(smsService.isDispatchAvailable()).thenReturn(true);

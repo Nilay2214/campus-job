@@ -13,6 +13,10 @@ public record VerificationEmailRequestedEvent(
         String rawToken,
         int expirationHours
 ) {
+    public VerificationEmailRequestedEvent(Long userId, String email, String fullName,
+                                           String rawToken, int expirationMinutes) {
+        this(userId, email, fullName, null, rawToken, expirationMinutes);
+    }
     @Override
     public String toString() {
         return "VerificationEmailRequestedEvent[userId=" + userId + ", role=" + role + ", rawToken=[REDACTED]]";

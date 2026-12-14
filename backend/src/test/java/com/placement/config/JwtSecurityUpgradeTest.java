@@ -82,6 +82,20 @@ class JwtSecurityUpgradeTest {
     }
 
     @Test
+    void filterAllowsOnlyTheRestrictedOnboardingEndpointsToValidateTheirOwnJwtPurpose() {
+        MockHttpServletRequest onboardingRequest = new MockHttpServletRequest(
+                "POST", "/api/auth/onboarding/mobile");
+        MockHttpServletRequest verificationRequest = new MockHttpServletRequest(
+                "POST", "/api/auth/onboarding/mobile/verify-otp");
+        MockHttpServletRequest profileRequest = new MockHttpServletRequest(
+                "GET", "/api/students/profile");
+
+        assertTrue(filter.shouldNotFilter(onboardingRequest));
+        assertTrue(filter.shouldNotFilter(verificationRequest));
+        assertFalse(filter.shouldNotFilter(profileRequest));
+    }
+
+    @Test
     void filter_rejectsDisabledUserEvenWithMatchingTokenVersion() throws Exception {
         User activeUser = User.builder()
                 .email("disabled@example.com")
@@ -108,7 +122,8 @@ class JwtSecurityUpgradeTest {
         filter.doFilterInternal(req, res, filterChain);
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
-        verify(filterChain).doFilter(req, res);
+        assertEquals(401, res.getStatus());
+        verifyNoInteractions(filterChain);
     }
 
     @Test
@@ -138,7 +153,8 @@ class JwtSecurityUpgradeTest {
         filter.doFilterInternal(req, res, filterChain);
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
-        verify(filterChain).doFilter(req, res);
+        assertEquals(401, res.getStatus());
+        verifyNoInteractions(filterChain);
     }
 
     @Test
@@ -159,7 +175,8 @@ class JwtSecurityUpgradeTest {
         filter.doFilterInternal(req, res, filterChain);
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertEquals(401, res.getStatus());
         verifyNoInteractions(userRepository);
-        verify(filterChain).doFilter(req, res);
+        verifyNoInteractions(filterChain);
     }
 }

@@ -26,6 +26,7 @@ public class MobileOtpToken {
 
     public static final String PURPOSE_LOGIN = "LOGIN";
     public static final String PURPOSE_LINK_PHONE = "LINK_PHONE";
+    public static final String PURPOSE_PHONE_ONBOARDING = "PHONE_ONBOARDING";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

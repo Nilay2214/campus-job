@@ -78,8 +78,9 @@ class AuthRuntimeTest {
 
     private String hmacOtp(String normalizedPhone, String rawOtp) throws Exception {
         javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
-        mac.init(new javax.crypto.spec.SecretKeySpec(otpHashSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
-        byte[] hashBytes = mac.doFinal(("mobile-otp:" + normalizedPhone + ":" + rawOtp).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        mac.init(new javax.crypto.spec.SecretKeySpec(
+                ("mobile-otp:" + otpHashSecret).getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] hashBytes = mac.doFinal((normalizedPhone + ":" + rawOtp).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder(64);
         for (byte b : hashBytes) sb.append(String.format("%02x", b));
         return sb.toString();
@@ -88,10 +89,15 @@ class AuthRuntimeTest {
     @org.springframework.boot.test.mock.mockito.MockBean
     private com.placement.service.FirebaseTokenVerifier firebaseTokenVerifier;
 
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.placement.service.SmsService smsService;
+
     @org.junit.jupiter.api.BeforeEach
     void resetRateLimiters() {
         loginAttemptService.resetAll();
         authRateLimitService.resetAll();
+        org.mockito.Mockito.when(smsService.sendOtp(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
     }
 
     private static final java.util.concurrent.atomic.AtomicLong TEST_PHONE_SEQ =
@@ -122,6 +128,13 @@ class AuthRuntimeTest {
 
         com.placement.entity.User user = userRepository.findByEmail(email).orElseThrow();
         user.setEmailVerified(true);
+        user.setEnabled(true);
+        if (user.getRole() != com.placement.entity.User.Role.ADMIN) {
+            user.setPhoneNumber(user.getPendingPhoneNumber());
+            user.setPendingPhoneNumber(null);
+            user.setPhoneVerified(true);
+            user.setOnboardingCompleted(true);
+        }
         userRepository.save(user);
 
         LoginRequest login = new LoginRequest();
@@ -166,25 +179,30 @@ class AuthRuntimeTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
 
-        // 3. Mark verified and login
+        // 3. Email verification enables restricted phone onboarding, not a normal session.
         com.placement.entity.User created = userRepository.findByEmail(email).orElseThrow();
         created.setEmailVerified(true);
+        created.setEnabled(true);
+        created.setOnboardingCompleted(false);
         userRepository.save(created);
 
         MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(login)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.token").doesNotExist())
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true))
                 .andReturn();
-        String token = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("token").asText();
+        String token = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("onboardingToken").asText();
 
-        // 3. Protected route with the JWT must be authenticated (not 401).
+        // Restricted onboarding sessions cannot access ordinary protected APIs.
         mockMvc.perform(post("/api/students/profile")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\":\"Student User\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -272,7 +290,7 @@ RegisterRequest register = new RegisterRequest();
         mockMvc.perform(post("/api/auth/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(forgedPayload))
-                .andExpect(status().isUnauthorized())
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.token").doesNotExist());
     }
 
@@ -296,7 +314,7 @@ RegisterRequest register = new RegisterRequest();
         mockMvc.perform(post("/api/auth/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(forgedPayload))
-                .andExpect(status().isUnauthorized())
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.token").doesNotExist());
     }
 
@@ -310,7 +328,7 @@ RegisterRequest register = new RegisterRequest();
         mockMvc.perform(post("/api/auth/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(forgedPayload))
-                .andExpect(status().isUnauthorized())
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.token").doesNotExist());
 
         // Even with an authenticated token, the legacy endpoint must not exist (404).
@@ -396,7 +414,8 @@ RegisterRequest register = new RegisterRequest();
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new com.placement.dto.FirebaseLoginRequest("valid-existing-student-token"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true))
                 .andExpect(jsonPath("$.role").value("STUDENT"));
 
         com.placement.entity.User persisted = userRepository.findByEmail(email).orElseThrow();
@@ -421,7 +440,8 @@ RegisterRequest register = new RegisterRequest();
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true))
                 .andExpect(jsonPath("$.role").value("STUDENT"))
                 .andExpect(jsonPath("$.message").value("Google authentication successful"));
     }
@@ -456,7 +476,8 @@ RegisterRequest register = new RegisterRequest();
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true))
                 .andExpect(jsonPath("$.role").value("RECRUITER"))
                 .andExpect(jsonPath("$.message").value("Google authentication successful"));
     }
@@ -565,7 +586,7 @@ RegisterRequest register = new RegisterRequest();
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andExpect(jsonPath("$.role").value("STUDENT"))
-                .andExpect(jsonPath("$.message").value("Mobile authentication successful"));
+                .andExpect(jsonPath("$.message").value("Mobile verification successful"));
     }
 
     @Test
@@ -711,6 +732,8 @@ RegisterRequest register = new RegisterRequest();
 
         com.placement.entity.User casedUser = userRepository.findByEmail(baseEmail).orElseThrow();
         casedUser.setEmailVerified(true);
+        casedUser.setEnabled(true);
+        casedUser.setOnboardingCompleted(false);
         userRepository.save(casedUser);
 
         // Login with uppercase email
@@ -722,7 +745,8 @@ RegisterRequest register = new RegisterRequest();
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(login)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty());
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true));
     }
 
     @Test
@@ -1308,7 +1332,7 @@ RegisterRequest register = new RegisterRequest();
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phoneNumber\":\"" + phone + "\",\"otp\":\"000000\"}"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error").value("Invalid OTP code. 2 attempt(s) remaining."));
+                .andExpect(jsonPath("$.error").value("Invalid email or password"));
 
         com.placement.entity.MobileOtpToken afterOneWrong = mobileOtpTokenRepository.findById(saved.getId()).orElseThrow();
         org.junit.jupiter.api.Assertions.assertEquals(1, afterOneWrong.getAttempts());
@@ -1424,7 +1448,8 @@ RegisterRequest register = new RegisterRequest();
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"idToken\":\"valid-fb-token\"}"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.token").isNotEmpty());
+                    .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                    .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true));
         }
 
         MvcResult limited = mockMvc.perform(post("/api/auth/firebase")

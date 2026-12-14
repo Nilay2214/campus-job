@@ -17,8 +17,6 @@ import java.util.function.Function;
 @Component
 public class JwtUtil {
 
-    public static final String TOKEN_VERSION_CLAIM = "tokenVersion";
-
     @Value("${app.jwt.secret}")
     private String secret;
 
@@ -26,16 +24,58 @@ public class JwtUtil {
     private long jwtExpirationMs;
 
     public String generateToken(UserDetails userDetails) {
-        int version = (userDetails instanceof AppUserDetails appUser)
-                ? appUser.getTokenVersion()
-                : 0;
-        return generateToken(userDetails, version);
+        Map<String, Object> claims = new HashMap<>();
+        if (userDetails instanceof AppUserDetails appUserDetails) {
+            claims.put("tokenVersion", appUserDetails.getTokenVersion());
+        }
+        return createToken(claims, userDetails.getUsername());
     }
 
-    public String generateToken(UserDetails userDetails, int tokenVersion) {
+    public Integer extractTokenVersion(String token) {
+        try {
+            Object value = extractClaim(token, claims -> claims.get("tokenVersion"));
+            if (value instanceof Number number) return number.intValue();
+            return null;
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    public String generateOnboardingToken(String email, Long userId) {
         Map<String, Object> claims = new HashMap<>();
-        claims.put(TOKEN_VERSION_CLAIM, Math.max(0, tokenVersion));
-        return createToken(claims, userDetails.getUsername());
+        claims.put("purpose", "phone-onboarding");
+        claims.put("uid", userId);
+        return Jwts.builder()
+                .claims(claims)
+                .subject(email)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 10 * 60 * 1000L))
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    public boolean validateOnboardingToken(String token, String email) {
+        try {
+            Claims claims = extractAllClaims(token);
+            return "phone-onboarding".equals(claims.get("purpose", String.class))
+                    && email.equalsIgnoreCase(claims.getSubject())
+                    && claims.get("uid") instanceof Number
+                    && !isTokenExpired(token);
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    public Long extractOnboardingUserId(String token) {
+        try {
+            Claims claims = extractAllClaims(token);
+            Object uid = claims.get("uid");
+            if (uid instanceof Number number) return number.longValue();
+            if (uid instanceof String value) return Long.parseLong(value);
+            return null;
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     private String createToken(Map<String, Object> claims, String subject) {
@@ -49,33 +89,22 @@ public class JwtUtil {
     }
 
     public Boolean validateToken(String token, UserDetails userDetails) {
-        if (userDetails == null || !userDetails.isEnabled()
-                || !userDetails.isAccountNonLocked()
-                || !userDetails.isAccountNonExpired()
-                || !userDetails.isCredentialsNonExpired()) {
+        try {
+            Claims claims = extractAllClaims(token);
+            Object purpose = claims.get("purpose");
+            if (purpose != null) return false;
+            if (!(userDetails instanceof AppUserDetails appUserDetails)) return false;
+            Object tokenVersion = claims.get("tokenVersion");
+            if (!(tokenVersion instanceof Number version)
+                    || version.intValue() != appUserDetails.getTokenVersion()
+                    || !appUserDetails.isEnabled()) {
+                return false;
+            }
+            final String username = claims.getSubject();
+            return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
+        } catch (RuntimeException ex) {
             return false;
         }
-        final String username = extractUsername(token);
-        if (username == null || !username.equalsIgnoreCase(userDetails.getUsername()) || isTokenExpired(token)) {
-            return false;
-        }
-        Integer tokenVersion = extractTokenVersion(token);
-        if (tokenVersion == null || tokenVersion < 0) {
-            return false;
-        }
-        if (userDetails instanceof AppUserDetails appUser) {
-            return tokenVersion.equals(appUser.getTokenVersion());
-        }
-        return true;
-    }
-
-    public Integer extractTokenVersion(String token) {
-        Object raw = extractClaim(token, claims -> claims.get(TOKEN_VERSION_CLAIM));
-        if (raw instanceof Number number) {
-            int val = number.intValue();
-            return val >= 0 ? val : null;
-        }
-        return null;
     }
 
     public String extractUsername(String token) {

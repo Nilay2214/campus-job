@@ -54,10 +54,6 @@ public class Job {
     private String employmentType; // Full-time, Part-time, Contract, etc.
 
     private String workMode; // Remote, On-site, Hybrid
-
-    /**
-     * Minimum experience required for this job (e.g., "0-2", "3-5", "5+", or "Fresher").
-     */
     private String experience;
 
     @NotNull(message = "Deadline is required")
@@ -83,6 +79,10 @@ public class Job {
     @Column(name = "is_demo_data", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
     @Builder.Default
     private boolean demoData = false;
+
+    @Column(name = "practice_job", nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean practiceJob = false;
 
     @Column(name = "demo_batch_id", length = 64)
     private String demoBatchId;

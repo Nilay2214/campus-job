@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ArrowLeft, CheckCircle2, KeyRound, MailCheck, ShieldAlert } from 'lucide-react';
 import { verifyEmail } from '../services/authService';
@@ -13,6 +13,7 @@ import { extractAuthErrorMessage } from '../utils/authValidation';
 
 const VerifyEmailPage = () => {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const initialQueryToken = (searchParams.get('token') || '').trim();
 
   const [status, setStatus] = useState(initialQueryToken ? 'verifying' : 'idle'); // 'idle' | 'verifying' | 'verified' | 'error'
@@ -33,11 +34,28 @@ const VerifyEmailPage = () => {
     setMessage('');
     try {
       const data = await verifyEmail(cleanToken);
+      if (data?.onboardingToken) {
+        try {
+          localStorage.setItem('onboardingToken', data.onboardingToken);
+        } catch {
+          // The restricted token is still returned to the caller but cannot be persisted.
+        }
+      }
       const successMsg =
-        data?.message || 'Your email address has been verified successfully. You can now log in.';
+        data?.message ||
+        (data?.onboardingToken
+          ? 'Email verified. Verify your mobile number to finish setting up your account.'
+          : 'Your email address has been verified successfully. You can now log in.');
       setStatus('verified');
       setMessage(successMsg);
-      toast.success('Email verified! You can now sign in.');
+      toast.success(
+        data?.onboardingToken
+          ? 'Email verified! Complete mobile verification to continue.'
+          : 'Email verified! You can now sign in.'
+      );
+      if (data?.onboardingToken || data?.requiresPhoneOnboarding) {
+        navigate('/onboarding/mobile', { replace: true });
+      }
     } catch (error) {
       setStatus('error');
       setMessage(

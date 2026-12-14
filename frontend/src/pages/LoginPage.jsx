@@ -73,7 +73,7 @@ const LoginPage = () => {
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
 
   const isBusy = loading || googleLoading || otpLoading || verifyLoading;
 
@@ -138,6 +138,7 @@ const LoginPage = () => {
       const response = await api.post('/api/auth/firebase', { idToken });
       const {
         token,
+        onboardingToken,
         role,
         requiresPhoneOnboarding,
         phoneVerified,
@@ -145,6 +146,18 @@ const LoginPage = () => {
         pendingPhoneNumber,
       } = response.data || {};
       const userEmail = userCredential.user.email || email;
+
+      if (onboardingToken) {
+        logout();
+        try {
+          localStorage.setItem('onboardingToken', onboardingToken);
+        } catch {
+          // ignore storage errors
+        }
+        toast.info('Please add your mobile number to finish setting up your account.');
+        navigate('/onboarding/mobile', { replace: true });
+        return;
+      }
 
       login(token, role, {
         email: userEmail,
@@ -204,12 +217,24 @@ const LoginPage = () => {
       const response = await api.post('/api/auth/login', { email: cleanEmail, password });
       const {
         token,
+        onboardingToken,
         role,
         requiresPhoneOnboarding,
         phoneVerified,
         phoneNumber: verifiedPhone,
         pendingPhoneNumber,
       } = response.data || {};
+      if (onboardingToken) {
+        logout();
+        try {
+          localStorage.setItem('onboardingToken', onboardingToken);
+        } catch {
+          // ignore storage errors
+        }
+        toast.info('Please verify your mobile number to finish setting up your account.');
+        navigate('/onboarding/mobile', { replace: true });
+        return;
+      }
       if (!token) {
         setEmailVerificationRequired(true);
         setFormAlert({

@@ -33,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.*;
@@ -211,6 +212,7 @@ class EmailVerificationIntegrationTest {
                         .content("{\"token\":\"" + rawToken + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.verified").value(true))
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
                 .andExpect(jsonPath("$.token").doesNotExist());
 
         User verified = userRepository.findByEmail(email).orElseThrow();
@@ -238,7 +240,8 @@ class EmailVerificationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(login)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true))
                 .andExpect(jsonPath("$.role").value("STUDENT"));
     }
 
@@ -279,7 +282,9 @@ class EmailVerificationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"" + rawToken + "\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.verified").value(true));
+                .andExpect(jsonPath("$.verified").value(true))
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.token").doesNotExist());
 
         ArgumentCaptor<MimeMessage> welcomeCaptor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender, timeout(3000).times(1)).send(welcomeCaptor.capture());
@@ -291,7 +296,8 @@ class EmailVerificationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(login)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
+                .andExpect(jsonPath("$.requiresPhoneOnboarding").value(true))
                 .andExpect(jsonPath("$.role").value("RECRUITER"));
     }
 
@@ -304,7 +310,10 @@ class EmailVerificationIntegrationTest {
                 .password(passwordEncoder.encode("Password@123"))
                 .role(User.Role.STUDENT)
                 .enabled(true)
-                .emailVerified(null)
+                .emailVerified(true)
+                .phoneVerified(true)
+                .phoneNumber("+919876541111")
+                .onboardingCompleted(true)
                 .build());
 
         LoginRequest login = new LoginRequest();
@@ -335,7 +344,7 @@ class EmailVerificationIntegrationTest {
         tokenRepository.save(EmailVerificationToken.builder()
                 .tokenHash(sha256(expiredRaw))
                 .user(user)
-                .expiry(LocalDateTime.now().minusMinutes(5))
+                .expiry(LocalDateTime.now(Clock.systemUTC()).minusMinutes(5))
                 .used(false)
                 .build());
 
@@ -432,9 +441,11 @@ class EmailVerificationIntegrationTest {
         ArgumentCaptor<MimeMessage> firstCaptor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender, timeout(3000).times(1)).send(firstCaptor.capture());
         String firstToken = extractVerificationToken(firstCaptor.getValue());
-        clearInvocations(mailSender);
+        clearInvocations(mailSender, emailTemplateService);
 
-        String genericMsg = "If an account requires email verification, a verification email has been sent.";
+        String genericMsg = "If that email address is registered, a verification link has been sent.";
+        User resendUser = userRepository.findByEmail(pendingEmail).orElseThrow();
+        assertFalse(Boolean.TRUE.equals(resendUser.getEmailVerified()));
 
         // Resend for pending email sends fresh token & invalidates previous token
         mockMvc.perform(post("/api/auth/resend-verification")
@@ -443,6 +454,9 @@ class EmailVerificationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value(genericMsg));
 
+        assertEquals(1, tokenRepository.findAll().stream()
+                .filter(token -> token.getUser().getId().equals(resendUser.getId()) && !token.isUsed())
+                .count());
         ArgumentCaptor<MimeMessage> secondCaptor = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender, timeout(3000).times(1)).send(secondCaptor.capture());
         String secondToken = extractVerificationToken(secondCaptor.getValue());
@@ -521,7 +535,7 @@ class EmailVerificationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req1)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.onboardingToken").isNotEmpty())
                 .andExpect(jsonPath("$.role").value("STUDENT"));
 
         assertEquals(Boolean.TRUE, userRepository.findByEmail(freshGoogle).orElseThrow().getEmailVerified());
@@ -562,7 +576,9 @@ class EmailVerificationIntegrationTest {
         User updatedRec = userRepository.findById(rec.getId()).orElseThrow();
         assertEquals(User.Role.RECRUITER, updatedRec.getRole());
         assertEquals(Boolean.TRUE, updatedRec.getEmailVerified());
-        verify(mailSender, after(250).never()).send(any(MimeMessage.class));
+        verify(mailSender, timeout(3000).times(1)).send(any(MimeMessage.class));
+        verify(emailTemplateService, times(1))
+                .welcome("Recruiter Google", "Recruiter", "https://campus-job-amber.vercel.app/login");
     }
 
     @Test

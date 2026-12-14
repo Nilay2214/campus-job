@@ -148,7 +148,7 @@ class DtoAndUrlValidationTest {
         req.setPassword("StrongPass@123");
         req.setRole("STUDENT");
 
-        assertFalse(validator.validate(req).isEmpty(), "Blank/null phoneNumber must fail validation");
+        assertTrue(validator.validate(req).isEmpty(), "Optional blank/null phoneNumber is allowed at registration");
 
         req.setPhoneNumber("4155552671");
         assertFalse(validator.validate(req).isEmpty(), "Non-Indian 10-digit number without + must fail");

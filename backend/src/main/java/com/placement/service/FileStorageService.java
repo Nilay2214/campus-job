@@ -145,6 +145,9 @@ private static final String UPLOAD_PREFIX = "/uploads/resumes/";
             return Optional.empty();
         }
         try {
+            if (!isStoredPdfMagicBytes(target)) {
+                return Optional.empty();
+            }
             Resource resource = new UrlResource(target.toUri());
             if (!resource.exists() || !resource.isReadable()) {
                 return Optional.empty();
@@ -153,6 +156,16 @@ private static final String UPLOAD_PREFIX = "/uploads/resumes/";
             return Optional.of(new LoadedResume(resource, safeFilename));
         } catch (MalformedURLException ex) {
             return Optional.empty();
+        }
+    }
+
+    private boolean isStoredPdfMagicBytes(Path target) {
+        try (InputStream in = Files.newInputStream(target)) {
+            byte[] header = new byte[PDF_MAGIC.length];
+            int read = in.read(header);
+            return read == PDF_MAGIC.length && Arrays.equals(header, PDF_MAGIC);
+        } catch (IOException ex) {
+            return false;
         }
     }
 

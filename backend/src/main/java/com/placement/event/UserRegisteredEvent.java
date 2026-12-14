@@ -12,4 +12,8 @@ public record UserRegisteredEvent(
         String fullName,
         User.Role role
 ) {
+    public UserRegisteredEvent(Long userId, String email, String fullName, User.Role role,
+                               String rawToken, int expirationMinutes, String unusedPassword) {
+        this(userId, email, fullName, role);
+    }
 }

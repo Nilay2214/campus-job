@@ -29,6 +29,7 @@ const clearStoredAuth = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('role');
     localStorage.removeItem('user');
+    localStorage.removeItem('onboardingToken');
   } catch {
     // storage unavailable
   }

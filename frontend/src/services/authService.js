@@ -18,6 +18,11 @@ export const requestPasswordReset = async (email) => {
   return res.data;
 };
 
+export const login = async (email, password) => {
+  const res = await api.post("/api/auth/login", { email, password });
+  return res.data;
+};
+
 /**
  * Reset a password using a token.
  *
@@ -91,7 +96,22 @@ export const verifyMobileOtp = async (phoneNumber, otp) => {
  * POST /api/auth/onboarding/mobile
  */
 export const completePhoneOnboarding = async (phoneNumber) => {
-  const res = await api.post("/api/auth/onboarding/mobile", { phoneNumber });
+  const onboardingToken = localStorage.getItem("onboardingToken");
+  const res = await api.post(
+    "/api/auth/onboarding/mobile",
+    { phoneNumber },
+    { headers: { Authorization: `Bearer ${onboardingToken || ""}` } }
+  );
+  return res.data;
+};
+
+export const verifyPhoneOnboardingOtp = async (phoneNumber, otp) => {
+  const onboardingToken = localStorage.getItem("onboardingToken");
+  const res = await api.post(
+    "/api/auth/onboarding/mobile/verify-otp",
+    { phoneNumber, otp },
+    { headers: { Authorization: `Bearer ${onboardingToken || ""}` } }
+  );
   return res.data;
 };
 
@@ -126,6 +146,7 @@ export const verifyAccountPhoneOtp = async (phoneNumber, otp) => {
 };
 
 const authService = {
+  login,
   requestPasswordReset,
   resetPassword,
   verifyEmail,
@@ -133,6 +154,7 @@ const authService = {
   requestMobileOtp,
   verifyMobileOtp,
   completePhoneOnboarding,
+  verifyPhoneOnboardingOtp,
   getAccountPhoneStatus,
   requestAccountPhoneOtp,
   verifyAccountPhoneOtp,

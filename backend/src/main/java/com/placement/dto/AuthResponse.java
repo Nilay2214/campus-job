@@ -14,8 +14,10 @@ public class AuthResponse {
     private String role;
     private String message;
     private Boolean requiresEmailVerification;
+    private Boolean verified;
+    private String onboardingToken;
     private Boolean requiresPhoneOnboarding;
     private Boolean phoneVerified;
-    private String phoneNumber;
     private String pendingPhoneNumber;
+    private String phoneNumber;
 }

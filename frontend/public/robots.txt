@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /dashboard
+Disallow: /recruiter/
+Disallow: /applications
+Disallow: /profile
+Disallow: /onboarding/
+Disallow: /api/
+
+Sitemap: https://campus-job-amber.vercel.app/sitemap.xml

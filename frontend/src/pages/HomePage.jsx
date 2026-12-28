@@ -400,7 +400,7 @@ const HomePage = () => {
             <div className="md:col-span-6">
               <Link
                 to="/"
-                className="inline-flex items-center gap-2.5 rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+                className="inline-flex min-h-[44px] items-center gap-2.5 rounded-[10px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
               >
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#2563EB] text-white">
                   <Briefcase className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
@@ -420,16 +420,19 @@ const HomePage = () => {
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#0F172A]">
                   Platform
                 </h3>
-                <ul className="mt-3 space-y-2.5 text-sm">
+                <ul className="mt-2 space-y-0.5 text-sm">
                   <li>
-                    <Link to="/" className="text-[#64748B] transition-colors hover:text-[#0F172A]">
+                    <Link
+                      to="/"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center text-[#64748B] transition-colors hover:text-[#0F172A]"
+                    >
                       Home
                     </Link>
                   </li>
                   <li>
                     <Link
                       to="/jobs"
-                      className="text-[#64748B] transition-colors hover:text-[#0F172A]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center text-[#64748B] transition-colors hover:text-[#0F172A]"
                     >
                       Find Jobs
                     </Link>
@@ -437,7 +440,7 @@ const HomePage = () => {
                   <li>
                     <a
                       href="#how-it-works"
-                      className="text-[#64748B] transition-colors hover:text-[#0F172A]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center text-[#64748B] transition-colors hover:text-[#0F172A]"
                     >
                       How It Works
                     </a>
@@ -449,11 +452,11 @@ const HomePage = () => {
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#0F172A]">
                   Account
                 </h3>
-                <ul className="mt-3 space-y-2.5 text-sm">
+                <ul className="mt-2 space-y-0.5 text-sm">
                   <li>
                     <Link
                       to="/login"
-                      className="text-[#64748B] transition-colors hover:text-[#0F172A]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center text-[#64748B] transition-colors hover:text-[#0F172A]"
                     >
                       Login
                     </Link>
@@ -461,7 +464,7 @@ const HomePage = () => {
                   <li>
                     <Link
                       to="/register"
-                      className="text-[#64748B] transition-colors hover:text-[#0F172A]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center text-[#64748B] transition-colors hover:text-[#0F172A]"
                     >
                       Get Started
                     </Link>
@@ -469,7 +472,7 @@ const HomePage = () => {
                   <li>
                     <Link
                       to="/forgot-password"
-                      className="text-[#64748B] transition-colors hover:text-[#0F172A]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center text-[#64748B] transition-colors hover:text-[#0F172A]"
                     >
                       Reset Password
                     </Link>

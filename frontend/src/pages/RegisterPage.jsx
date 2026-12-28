@@ -347,7 +347,7 @@ const RegisterPage = () => {
         <span className="text-[#64748B]">Already have an account?</span>
         <Link
           to="/login"
-          className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:text-[#1D4ED8]"
+          className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#2563EB] hover:text-[#1D4ED8]"
         >
           <span>Sign In</span>
           <ArrowRight className="h-4 w-4" aria-hidden="true" />

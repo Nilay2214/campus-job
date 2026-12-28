@@ -434,7 +434,7 @@ const LoginPage = () => {
           role="tab"
           aria-selected={authMethod === 'email'}
           onClick={() => handleMethodSwitch('email')}
-          className={`flex min-h-[38px] items-center justify-center gap-2 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-colors ${
+          className={`flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-colors ${
             authMethod === 'email'
               ? 'bg-white text-[#0F172A] shadow-sm'
               : 'text-[#64748B] hover:text-[#0F172A]'
@@ -448,7 +448,7 @@ const LoginPage = () => {
           role="tab"
           aria-selected={authMethod === 'mobile'}
           onClick={() => handleMethodSwitch('mobile')}
-          className={`flex min-h-[38px] items-center justify-center gap-2 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-colors ${
+          className={`flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] px-3 py-1.5 text-xs font-semibold transition-colors ${
             authMethod === 'mobile'
               ? 'bg-white text-[#0F172A] shadow-sm'
               : 'text-[#64748B] hover:text-[#0F172A]'
@@ -494,10 +494,10 @@ const LoginPage = () => {
               error={fieldErrors.password}
               disabled={isBusy}
             />
-            <div className="mt-2 flex justify-end">
+            <div className="mt-1 flex justify-end">
               <Link
                 to="/forgot-password"
-                className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 rounded"
+                className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 rounded"
               >
                 Forgot password?
               </Link>
@@ -626,7 +626,7 @@ const LoginPage = () => {
         <span className="text-[#64748B]">Don&apos;t have an account?</span>
         <Link
           to="/register"
-          className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:text-[#1D4ED8]"
+          className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#2563EB] hover:text-[#1D4ED8]"
         >
           <span>Create Account</span>
           <ArrowRight className="h-4 w-4" aria-hidden="true" />

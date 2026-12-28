@@ -86,7 +86,7 @@ const Pagination = ({
           value={pageSize ?? 10}
           onChange={(e) => onPageSizeChange?.(Number(e?.target?.value))}
           disabled={loading}
-          className={`rounded-[10px] border px-3 py-1.5 text-sm focus:outline-none focus:ring-2 disabled:opacity-60 ${
+          className={`min-h-[44px] rounded-[10px] border px-3 py-1.5 text-sm focus:outline-none focus:ring-2 disabled:opacity-60 ${
             isLight
               ? 'border-[#E2E8F0] bg-white text-[#0F172A] focus:border-[#2563EB] focus:ring-[#2563EB]/20'
               : 'rounded-lg bg-slate-950 border-slate-800 text-slate-100 focus:ring-indigo-500'
@@ -129,7 +129,7 @@ const Pagination = ({
           onClick={() => onPageChange?.(cp - 1)}
           disabled={isFirst || loading}
           aria-label="Previous page"
-          className={`px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 ${
+          className={`min-h-[44px] px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 ${
             isLight
               ? 'rounded-[10px] border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] focus:ring-[#2563EB]/30'
               : 'rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 focus:ring-slate-500'
@@ -167,7 +167,7 @@ const Pagination = ({
                 aria-label={`Page ${p}`}
                 aria-current={isActive ? 'page' : undefined}
                 disabled={loading}
-                className={`px-3 py-1.5 text-sm font-medium border transition-colors focus:outline-none focus:ring-2 disabled:opacity-60 ${
+                className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-sm font-medium border transition-colors focus:outline-none focus:ring-2 disabled:opacity-60 ${
                   isLight
                     ? isActive
                       ? 'rounded-[10px] bg-[#2563EB] border-[#2563EB] text-white focus:ring-[#2563EB]/30'
@@ -188,7 +188,7 @@ const Pagination = ({
           onClick={() => onPageChange?.(cp + 1)}
           disabled={isLast || loading}
           aria-label="Next page"
-          className={`px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 ${
+          className={`min-h-[44px] px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 ${
             isLight
               ? 'rounded-[10px] border border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC] focus:ring-[#2563EB]/30'
               : 'rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-50 focus:ring-slate-500'

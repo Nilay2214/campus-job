@@ -25,7 +25,7 @@ const Select = React.forwardRef(
           id={selectId}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={describedBy}
-          className={`w-full rounded-[10px] border bg-white px-3.5 py-2 text-sm text-[#0F172A] transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-[#F8FAFC] disabled:text-[#64748B] ${
+          className={`min-h-[44px] w-full rounded-[10px] border bg-white px-3.5 py-2 text-sm text-[#0F172A] transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-[#F8FAFC] disabled:text-[#64748B] ${
             error
               ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]/20'
               : 'border-[#E2E8F0] focus:border-[#2563EB] focus:ring-[#2563EB]/20'

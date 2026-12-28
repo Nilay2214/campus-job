@@ -72,7 +72,7 @@ const isAuthItemActive = (itemTo, routerIsActive, pathname) => {
 
 const desktopNavLinkClass = ({ isActive }) =>
   [
-    'inline-flex whitespace-nowrap items-center rounded-[10px] px-3 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
+    'inline-flex min-h-[44px] whitespace-nowrap items-center rounded-[10px] px-3 py-2 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
     isActive
       ? 'bg-[#EFF6FF] text-[#2563EB]'
       : 'text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]',
@@ -80,7 +80,7 @@ const desktopNavLinkClass = ({ isActive }) =>
 
 const mobileNavLinkClass = ({ isActive }) =>
   [
-    'flex items-center rounded-[10px] px-3.5 py-2.5 text-sm font-medium transition-colors duration-150',
+    'flex min-h-[44px] items-center rounded-[10px] px-3.5 py-2.5 text-sm font-medium transition-colors duration-150',
     isActive
       ? 'bg-[#EFF6FF] text-[#2563EB]'
       : 'text-[#0F172A] hover:bg-[#F8FAFC]',
@@ -145,7 +145,7 @@ const Navbar = () => {
         {/* Left: Brand Logo & Wordmark */}
         <Link
           to={brandHome}
-          className="inline-flex shrink-0 items-center gap-2.5 rounded-[10px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-[10px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
         >
           <span className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#2563EB] text-white shadow-sm">
             <Briefcase className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
@@ -184,7 +184,7 @@ const Navbar = () => {
             <Link
               to="/#how-it-works"
               onClick={handleHowItWorksClick}
-              className="inline-flex whitespace-nowrap items-center rounded-[10px] px-3 py-2 text-sm font-medium text-[#64748B] transition-colors duration-150 hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+              className="inline-flex min-h-[44px] whitespace-nowrap items-center rounded-[10px] px-3 py-2 text-sm font-medium text-[#64748B] transition-colors duration-150 hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
             >
               About / How It Works
             </Link>
@@ -201,7 +201,7 @@ const Navbar = () => {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors duration-150 hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors duration-150 hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
               >
                 <LogOut className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
                 <span>Logout</span>
@@ -211,13 +211,13 @@ const Navbar = () => {
             <>
               <Link
                 to="/login"
-                className="inline-flex items-center justify-center rounded-[10px] px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors duration-150 hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[10px] px-3.5 py-2 text-sm font-medium text-[#0F172A] transition-colors duration-150 hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
               >
                 Login
               </Link>
               <Link
                 to="/register"
-                className="inline-flex items-center justify-center rounded-[10px] bg-[#2563EB] px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#2563EB] px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40"
               >
                 Get Started
               </Link>
@@ -232,7 +232,7 @@ const Navbar = () => {
           aria-expanded={open}
           aria-controls="mobile-nav-drawer"
           aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] border border-[#E2E8F0] bg-white text-[#0F172A] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 lg:hidden"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] border border-[#E2E8F0] bg-white text-[#0F172A] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 lg:hidden"
         >
           {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
         </button>
@@ -272,7 +272,7 @@ const Navbar = () => {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex w-full items-center justify-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
                 >
                   <LogOut className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
                   <span>Logout</span>
@@ -290,20 +290,20 @@ const Navbar = () => {
               <Link
                 to="/#how-it-works"
                 onClick={handleHowItWorksClick}
-                className="flex items-center rounded-[10px] px-3.5 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
+                className="flex min-h-[44px] items-center rounded-[10px] px-3.5 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
               >
                 About / How It Works
               </Link>
               <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-[#E2E8F0] pt-4">
                 <Link
                   to="/login"
-                  className="inline-flex items-center justify-center rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-2.5 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]"
                 >
                   Login
                 </Link>
                 <Link
                   to="/register"
-                  className="inline-flex items-center justify-center rounded-[10px] bg-[#2563EB] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-[10px] bg-[#2563EB] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#1D4ED8]"
                 >
                   Get Started
                 </Link>

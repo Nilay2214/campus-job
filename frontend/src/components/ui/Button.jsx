@@ -16,9 +16,9 @@ const variants = {
 };
 
 const sizes = {
-  sm: 'px-3 py-1.5 text-xs',
-  md: 'px-4 py-2 text-sm',
-  lg: 'px-5 py-2.5 text-sm sm:text-base',
+  sm: 'min-h-[44px] px-3 py-2 text-xs',
+  md: 'min-h-[44px] px-4 py-2 text-sm',
+  lg: 'min-h-[44px] px-5 py-2.5 text-sm sm:text-base',
 };
 
 const Button = React.forwardRef(

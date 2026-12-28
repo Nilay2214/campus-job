@@ -132,7 +132,7 @@ const ProfileCompletionCard = ({
                       aria-label={`${item.label}: ${item.ok ? 'Complete' : 'Missing'}. ${
                         isResumeItem ? 'Go to resume upload' : 'Go to profile settings'
                       }`}
-                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 text-left text-sm transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                      className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2 py-2 text-left text-sm transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                     >
                       {rowContent}
                     </button>

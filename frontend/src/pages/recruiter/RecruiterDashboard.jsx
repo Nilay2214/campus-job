@@ -270,7 +270,7 @@ const RecruiterDashboard = () => {
               <Link
                 to="/recruiter/profile"
                 aria-label="Open company profile settings"
-                className="rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1"
+                className="inline-flex min-h-[44px] items-center rounded-full transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1"
               >
                 <Badge variant={companyState.company ? 'success' : 'warning'}>
                   <Building2 className="h-3 w-3" aria-hidden="true" />

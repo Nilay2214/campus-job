@@ -55,15 +55,17 @@ import { useAuth } from './context/AuthContext';
 
 // Suspense fallback shown while a lazy route chunk loads.
 const RouteFallback = () => (
-  <div
-    className="min-h-screen bg-white flex flex-col items-center justify-center gap-3 text-[#64748B]"
+  <main
+    id="main-content"
+    tabIndex={-1}
+    className="min-h-screen bg-white flex flex-col items-center justify-center gap-3 text-[#64748B] focus:outline-none"
     role="status"
     aria-live="polite"
   >
     <h1 className="sr-only">Loading CampusJobs</h1>
     <Spinner />
     <span className="text-sm font-medium">Loading...</span>
-  </div>
+  </main>
 );
 
 const withSuspense = (element) => <Suspense fallback={<RouteFallback />}>{element}</Suspense>;

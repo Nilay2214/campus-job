@@ -4,6 +4,7 @@ import { ArrowLeft, Briefcase, Home, SearchX } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Button from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import SkipLink from '../components/ui/SkipLink';
 
 const ROLE_DASHBOARD = {
   STUDENT: { to: '/dashboard', label: 'Go to Dashboard' },
@@ -27,7 +28,9 @@ const NotFound = () => {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4 text-[#0F172A]">
-      <Card className="w-full max-w-lg p-8 text-center">
+      <SkipLink />
+      <main id="main-content" tabIndex={-1} className="flex w-full justify-center focus:outline-none">
+        <Card className="w-full max-w-lg p-8 text-center">
         <div className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-blue-100 bg-[#EFF6FF] text-[#2563EB]">
           <SearchX className="h-8 w-8" aria-hidden="true" />
         </div>
@@ -70,7 +73,8 @@ const NotFound = () => {
             <span>Go Back</span>
           </Button>
         </div>
-      </Card>
+        </Card>
+      </main>
     </div>
   );
 };

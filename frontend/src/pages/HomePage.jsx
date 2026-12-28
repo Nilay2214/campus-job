@@ -159,7 +159,7 @@ const HomePage = () => {
     <div className="min-h-screen overflow-x-clip bg-white text-[#0F172A]">
       <Navbar />
 
-      <main>
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
         {/* Section 1: Hero */}
         <section className="bg-white py-16 sm:py-24">
           <div className="saas-container grid items-center gap-12 lg:grid-cols-12 lg:gap-12">

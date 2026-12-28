@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Briefcase, LogOut, Menu, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
+import SkipLink from '../ui/SkipLink';
 import Badge from '../ui/Badge';
 
 const ROLE_LINKS = {
@@ -134,7 +135,9 @@ const Navbar = () => {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white">
+    <>
+      <SkipLink />
+      <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white">
       <nav
         aria-label="Main navigation"
         className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
@@ -309,7 +312,8 @@ const Navbar = () => {
           )}
         </div>
       )}
-    </header>
+      </header>
+    </>
   );
 };
 

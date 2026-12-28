@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Briefcase, CheckCircle2 } from 'lucide-react';
 import { Card } from '../ui/Card';
+import SkipLink from '../ui/SkipLink';
 
 const DEFAULT_HIGHLIGHTS = [
   {
@@ -36,9 +37,13 @@ const AuthShell = ({
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#F8FAFC] text-[#0F172A] flex flex-col">
+      <SkipLink />
       {/* Compact SaaS Top Header */}
       <header className="border-b border-[#E2E8F0] bg-white">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <nav
+          aria-label="Main navigation"
+          className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
+        >
           <Link
             to="/"
             className="inline-flex items-center gap-2.5 rounded-[10px] py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
@@ -58,10 +63,14 @@ const AuthShell = ({
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back to Home</span>
           </Link>
-        </div>
+        </nav>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex flex-1 items-center justify-center px-4 py-8 focus:outline-none sm:px-6 sm:py-12 lg:px-8"
+      >
         {isSplit ? (
           <div className="w-full max-w-5xl grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
             {/* Primary Authentication Form Card (first in DOM for h1 -> h2 order, right column on desktop) */}

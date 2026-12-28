@@ -97,7 +97,7 @@ const JobList = () => {
         try {
           const [appsRes, profileRes] = await Promise.allSettled([
             applicationService.getMyApplications(),
-            studentProfileService.getProfile(),
+            studentProfileService.getStudentProfile(),
           ]);
           if (cancelled) return;
           if (appsRes.status === 'fulfilled') {

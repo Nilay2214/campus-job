@@ -83,7 +83,7 @@ const JobDetails = () => {
       const [jobResult, appsResult, profileResult] = await Promise.allSettled([
         jobService.getJobById(jobId),
         isStudent ? applicationService.getMyApplications() : Promise.resolve([]),
-        isStudent ? studentProfileService.getProfile() : Promise.resolve(null),
+        isStudent ? studentProfileService.getStudentProfile() : Promise.resolve(null),
       ]);
 
       if (!mountedRef.current || seqRef.current !== seq) return;

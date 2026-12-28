@@ -733,7 +733,7 @@ const PlacementAnalytics = () => {
                           <progress
                             value={apps === 0 ? 0 : pct}
                             max={100}
-                            aria-label={`${c.companyName || 'Company'} application share`}
+                            aria-label={`${companyName || 'Company'} application share`}
                             className="saas-progress saas-progress--blue block h-2 w-44"
                           />
                         </td>

@@ -159,7 +159,7 @@ const HomePage = () => {
     <div className="min-h-screen overflow-x-clip bg-white text-[#0F172A]">
       <Navbar />
 
-      <main>
+      <main id="main-content">
         {/* Section 1: Hero */}
         <section className="bg-white py-16 sm:py-24">
           <div className="saas-container grid items-center gap-12 lg:grid-cols-12 lg:gap-12">
@@ -232,7 +232,7 @@ const HomePage = () => {
                       >
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-[#0F172A]">{item.title}</p>
-                          <p className="truncate text-xs text-[#64748B]">{item.subtitle}</p>
+                          <p className="break-words text-xs leading-5 text-[#64748B]">{item.subtitle}</p>
                         </div>
                         <Badge variant={item.variant} className="shrink-0">
                           {item.status}

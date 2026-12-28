@@ -730,12 +730,12 @@ const PlacementAnalytics = () => {
                           )}
                         </td>
                         <td className="px-6 py-3.5">
-                          <div className="h-2 w-44 overflow-hidden rounded-full bg-[#E2E8F0]">
-                            <div
-                              className="h-full rounded-full bg-[#2563EB]"
-                              style={{ width: `${apps === 0 ? 0 : pct}%` }}
-                            />
-                          </div>
+                          <progress
+                            value={apps === 0 ? 0 : pct}
+                            max={100}
+                            aria-label={`${c.companyName || 'Company'} application share`}
+                            className="saas-progress saas-progress--blue block h-2 w-44"
+                          />
                         </td>
                       </tr>
                     );

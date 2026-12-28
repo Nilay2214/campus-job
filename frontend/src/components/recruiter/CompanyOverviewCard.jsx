@@ -99,21 +99,14 @@ export const CompanyOverviewCard = React.memo(
                 </span>
                 <span className="text-[#0F172A]">{overview.percentage}%</span>
               </div>
-              <div
-                className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]"
-                role="progressbar"
-                aria-valuenow={overview.percentage}
-                aria-valuemin={0}
-                aria-valuemax={100}
+              <progress
+                value={overview.percentage}
+                max={100}
                 aria-label="Company profile completion"
-              >
-                <div
-                  className={`h-2 rounded-full transition-all duration-300 ${
-                    overview.percentage >= 100 ? 'bg-[#16A34A]' : 'bg-[#2563EB]'
-                  }`}
-                  style={{ width: `${overview.percentage}%` }}
-                />
-              </div>
+                className={`saas-progress mt-2 block h-2 w-full ${
+                  overview.percentage >= 100 ? 'saas-progress--green' : 'saas-progress--blue'
+                }`}
+              />
             </div>
 
             <ul className="mt-4 space-y-1 border-t border-[#E2E8F0] pt-4" aria-label="Company setup checklist">

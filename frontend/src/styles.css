@@ -108,6 +108,55 @@
   .saas-subheading {
     @apply mt-2 text-base text-[#64748B] leading-relaxed;
   }
+
+  .saas-progress {
+    appearance: none;
+    -webkit-appearance: none;
+    border: none;
+    border-radius: 9999px;
+    overflow: hidden;
+    background-color: #e2e8f0;
+  }
+
+  .saas-progress::-webkit-progress-bar {
+    background-color: #e2e8f0;
+    border-radius: 9999px;
+  }
+
+  .saas-progress::-webkit-progress-value {
+    border-radius: 9999px;
+    transition: width 300ms ease;
+  }
+
+  .saas-progress::-moz-progress-bar {
+    border-radius: 9999px;
+    transition: width 300ms ease;
+  }
+
+  .saas-progress--blue::-webkit-progress-value,
+  .saas-progress--blue::-moz-progress-bar {
+    background-color: #2563eb;
+  }
+
+  .saas-progress--navy::-webkit-progress-value,
+  .saas-progress--navy::-moz-progress-bar {
+    background-color: #172554;
+  }
+
+  .saas-progress--green::-webkit-progress-value,
+  .saas-progress--green::-moz-progress-bar {
+    background-color: #16a34a;
+  }
+
+  .saas-progress--amber::-webkit-progress-value,
+  .saas-progress--amber::-moz-progress-bar {
+    background-color: #d97706;
+  }
+
+  .saas-progress--red::-webkit-progress-value,
+  .saas-progress--red::-moz-progress-bar {
+    background-color: #dc2626;
+  }
 }
 
 /* Clean light scrollbars */

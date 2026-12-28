@@ -84,19 +84,18 @@ const ProfileCompletionCard = ({
               </span>
               <span className="text-[#0F172A]">{percentage}%</span>
             </div>
-            <div
-              className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]"
-              role="progressbar"
-              aria-valuenow={percentage}
-              aria-valuemin={0}
-              aria-valuemax={100}
+            <progress
+              value={percentage}
+              max={100}
               aria-label="Profile completion percentage"
-            >
-              <div
-                className={`h-2 rounded-full transition-all duration-300 ${progressBarClass}`}
-                style={{ width: `${percentage}%` }}
-              />
-            </div>
+              className={`saas-progress mt-2 block h-2 w-full ${
+                percentage >= 100
+                  ? 'saas-progress--green'
+                  : percentage >= 60
+                  ? 'saas-progress--blue'
+                  : 'saas-progress--amber'
+              }`}
+            />
           </div>
 
           <ul className="mt-5 space-y-1.5 border-t border-[#E2E8F0] pt-4" aria-label="Profile checklist">

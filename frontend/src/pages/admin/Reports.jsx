@@ -332,12 +332,20 @@ const Reports = () => {
                   <Badge variant={stage.badgeVariant}>{stage.pct}%</Badge>
                 </div>
                 <p className="mt-2 text-2xl font-bold tabular-nums text-[#0F172A]">{stage.count}</p>
-                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
-                  <div
-                    className={`h-full rounded-full ${stage.barClass}`}
-                    style={{ width: `${stage.count === 0 ? 0 : Math.max(4, stage.pct)}%` }}
-                  />
-                </div>
+                <progress
+                  value={stage.count === 0 ? 0 : Math.max(4, stage.pct)}
+                  max={100}
+                  aria-label={`${stage.label} percentage`}
+                  className={`saas-progress mt-3 block h-2 w-full ${
+                    stage.key === 'SELECTED'
+                      ? 'saas-progress--green'
+                      : stage.key === 'SHORTLISTED'
+                      ? 'saas-progress--blue'
+                      : stage.key === 'REJECTED'
+                      ? 'saas-progress--red'
+                      : 'saas-progress--amber'
+                  }`}
+                />
               </button>
             );
           })}
@@ -532,9 +540,12 @@ const Reports = () => {
                         {count} job{count === 1 ? '' : 's'}
                       </span>
                     </div>
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
-                      <div className="h-full rounded-full bg-[#172554]" style={{ width: `${pct}%` }} />
-                    </div>
+                    <progress
+                      value={pct}
+                      max={100}
+                      aria-label={`${companyName} share of job postings`}
+                      className="saas-progress saas-progress--navy mt-2 block h-2 w-full"
+                    />
                   </button>
                 );
               })}

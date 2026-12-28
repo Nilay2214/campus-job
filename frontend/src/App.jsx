@@ -60,6 +60,7 @@ const RouteFallback = () => (
     role="status"
     aria-live="polite"
   >
+    <h1 className="sr-only">Loading CampusJobs</h1>
     <Spinner />
     <span className="text-sm font-medium">Loading...</span>
   </div>

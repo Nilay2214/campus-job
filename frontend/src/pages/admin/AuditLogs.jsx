@@ -133,6 +133,7 @@ const AuditLogs = () => {
   if (loading) {
     return (
       <div className="space-y-6" role="status" aria-label="Loading audit logs">
+        <h1 className="sr-only">Audit Logs</h1>
         <Skeleton className="h-24 w-full rounded-[12px]" />
         <Skeleton className="h-20 w-full rounded-[12px]" />
         <div className="space-y-3">

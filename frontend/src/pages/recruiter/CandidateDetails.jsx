@@ -208,6 +208,7 @@ const CandidateDetails = () => {
 
       {loading ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12" role="status" aria-label="Loading candidate details">
+          <h1 className="sr-only">Candidate Details</h1>
           <div className="space-y-6 lg:col-span-8">
             <Skeleton className="h-72 w-full rounded-[12px]" />
             <Skeleton className="h-48 w-full rounded-[12px]" />
@@ -217,25 +218,31 @@ const CandidateDetails = () => {
           </div>
         </div>
       ) : error ? (
-        <Alert
-          variant="danger"
-          title="Error loading candidate"
-          action={
-            <Button variant="outline" size="sm" onClick={fetchCandidate}>
-              Retry
-            </Button>
-          }
-        >
-          {error}
-        </Alert>
+        <>
+          <h1 className="sr-only">Candidate Details</h1>
+          <Alert
+            variant="danger"
+            title="Error loading candidate"
+            action={
+              <Button variant="outline" size="sm" onClick={fetchCandidate}>
+                Retry
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
+        </>
       ) : !hasCandidate ? (
-        <EmptyState
-          icon={UserCheck}
-          title="Candidate Not Found"
-          description="The requested candidate does not exist or has not applied to any of your jobs."
-          actionLabel="View Applications"
-          onAction={() => navigate('/recruiter/applications')}
-        />
+        <>
+          <h1 className="sr-only">Candidate Details</h1>
+          <EmptyState
+            icon={UserCheck}
+            title="Candidate Not Found"
+            description="The requested candidate does not exist or has not applied to any of your jobs."
+            actionLabel="View Applications"
+            onAction={() => navigate('/recruiter/applications')}
+          />
+        </>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Candidate Details Column */}

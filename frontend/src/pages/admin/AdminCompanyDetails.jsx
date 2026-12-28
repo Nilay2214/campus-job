@@ -52,6 +52,7 @@ const AdminCompanyDetails = () => {
   if (loading) {
     return (
       <div className="space-y-6" role="status" aria-label="Loading company profile">
+        <h1 className="sr-only">Company Details</h1>
         <Skeleton className="h-36 w-full rounded-[12px]" />
         <Skeleton className="h-64 w-full rounded-[12px]" />
       </div>
@@ -61,6 +62,7 @@ const AdminCompanyDetails = () => {
   if (error || !company) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
+        <h1 className="sr-only">Company Details</h1>
         <Link
           to="/admin/companies"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2563EB] hover:underline"

@@ -190,6 +190,7 @@ const EditJob = () => {
   if (fetching && !form.title) {
     return (
       <div className="mx-auto max-w-4xl space-y-6" role="status" aria-label="Loading job details">
+        <h1 className="sr-only">Edit Job</h1>
         <Skeleton className="h-24 w-full rounded-[12px]" />
         <Card className="p-6 space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -205,6 +206,7 @@ const EditJob = () => {
   if (error && notFound) {
     return (
       <div className="mx-auto max-w-3xl">
+        <h1 className="sr-only">Edit Job</h1>
         <Alert
           variant="danger"
           title="Job Not Found"

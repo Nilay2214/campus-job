@@ -272,6 +272,7 @@ const StudentProfile = () => {
   if (loading) {
     return (
       <div className="mx-auto max-w-5xl space-y-6" role="status" aria-label="Loading student profile">
+        <h1 className="sr-only">Student Profile</h1>
         <Skeleton className="h-24 w-full rounded-[12px]" />
         <Card className="p-6 space-y-5">
           <Skeleton className="h-6 w-48" />
@@ -288,6 +289,7 @@ const StudentProfile = () => {
   if (error) {
     return (
       <div className="mx-auto max-w-3xl">
+        <h1 className="sr-only">Student Profile</h1>
         <Alert
           variant="danger"
           title="Error loading profile"

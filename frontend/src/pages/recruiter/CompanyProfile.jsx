@@ -245,6 +245,7 @@ const CompanyProfile = () => {
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl space-y-6" role="status" aria-label="Loading company profile">
+        <h1 className="sr-only">Company Profile</h1>
         <Skeleton className="h-24 w-full rounded-[12px]" />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Skeleton className="h-72 w-full rounded-[12px] lg:col-span-5" />
@@ -257,6 +258,7 @@ const CompanyProfile = () => {
   if (error && !company && !form.name) {
     return (
       <div className="mx-auto max-w-3xl">
+        <h1 className="sr-only">Company Profile</h1>
         <Alert
           variant="danger"
           title="Error loading company profile"

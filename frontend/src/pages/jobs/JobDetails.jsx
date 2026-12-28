@@ -190,6 +190,7 @@ const JobDetails = () => {
 
       {loading ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12" role="status" aria-label="Loading job details">
+          <h1 className="sr-only">Job Details</h1>
           <div className="lg:col-span-8 space-y-6">
             <Skeleton className="h-80 w-full rounded-[12px]" />
           </div>
@@ -198,17 +199,20 @@ const JobDetails = () => {
           </div>
         </div>
       ) : error ? (
-        <Alert
-          variant="danger"
-          title="Error loading job"
-          action={
-            <Button variant="outline" size="sm" onClick={fetchJob}>
-              Retry
-            </Button>
-          }
-        >
-          {error}
-        </Alert>
+        <>
+          <h1 className="sr-only">Job Details</h1>
+          <Alert
+            variant="danger"
+            title="Error loading job"
+            action={
+              <Button variant="outline" size="sm" onClick={fetchJob}>
+                Retry
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
+        </>
       ) : job ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Main Job Details */}
@@ -446,17 +450,20 @@ const JobDetails = () => {
           </aside>
         </div>
       ) : (
-        <Alert
-          variant="warning"
-          title="Job not found"
-          action={
-            <Button variant="outline" size="sm" onClick={() => navigate('/jobs')}>
-              Browse Jobs
-            </Button>
-          }
-        >
-          The requested job does not exist or is no longer available.
-        </Alert>
+        <>
+          <h1 className="sr-only">Job Details</h1>
+          <Alert
+            variant="warning"
+            title="Job not found"
+            action={
+              <Button variant="outline" size="sm" onClick={() => navigate('/jobs')}>
+                Browse Jobs
+              </Button>
+            }
+          >
+            The requested job does not exist or is no longer available.
+          </Alert>
+        </>
       )}
     </div>
   );

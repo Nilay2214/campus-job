@@ -260,6 +260,7 @@ const PlacementAnalytics = () => {
   if (loading) {
     return (
       <div className="space-y-6" role="status" aria-label="Loading placement analytics">
+        <h1 className="sr-only">Placement Analytics</h1>
         <Skeleton className="h-24 w-full rounded-[12px]" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (

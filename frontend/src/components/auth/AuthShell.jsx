@@ -64,8 +64,26 @@ const AuthShell = ({
       <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
         {isSplit ? (
           <div className="w-full max-w-5xl grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
+            {/* Primary Authentication Form Card (first in DOM for h1 -> h2 order, right column on desktop) */}
+            <div className="mx-auto w-full max-w-md min-w-0 lg:col-span-7 lg:order-2">
+              <Card className="p-6 sm:p-8 shadow-[0_4px_16px_rgba(15,23,42,0.05)]">
+                <div className="mb-6">
+                  {icon ? (
+                    <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[12px] border border-[#DBEAFE] bg-[#EFF6FF] text-[#2563EB]">
+                      {icon}
+                    </div>
+                  ) : null}
+                  <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">{title}</h1>
+                  {subtitle ? (
+                    <p className="mt-1.5 text-sm leading-6 text-[#64748B]">{subtitle}</p>
+                  ) : null}
+                </div>
+                {children}
+              </Card>
+            </div>
+
             {/* Desktop Product Value Panel */}
-            <aside className="hidden min-w-0 lg:block lg:col-span-5">
+            <aside className="hidden min-w-0 lg:block lg:col-span-5 lg:order-1">
               <div className="rounded-[14px] border border-[#E2E8F0] bg-white p-7 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <span className="inline-flex items-center rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-3 py-1 text-xs font-medium text-[#2563EB]">
                   {sideEyebrow}
@@ -90,24 +108,6 @@ const AuthShell = ({
                 </ul>
               </div>
             </aside>
-
-            {/* Primary Authentication Form Card */}
-            <div className="mx-auto w-full max-w-md min-w-0 lg:col-span-7">
-              <Card className="p-6 sm:p-8 shadow-[0_4px_16px_rgba(15,23,42,0.05)]">
-                <div className="mb-6">
-                  {icon ? (
-                    <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[12px] border border-[#DBEAFE] bg-[#EFF6FF] text-[#2563EB]">
-                      {icon}
-                    </div>
-                  ) : null}
-                  <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">{title}</h1>
-                  {subtitle ? (
-                    <p className="mt-1.5 text-sm leading-6 text-[#64748B]">{subtitle}</p>
-                  ) : null}
-                </div>
-                {children}
-              </Card>
-            </div>
           </div>
         ) : (
           <div className="mx-auto w-full max-w-md min-w-0">

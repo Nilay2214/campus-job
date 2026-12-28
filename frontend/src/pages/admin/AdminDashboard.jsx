@@ -250,6 +250,7 @@ const AdminDashboard = () => {
   if (loading) {
     return (
       <div className="space-y-6" role="status" aria-label="Loading admin dashboard">
+        <h1 className="sr-only">Admin Dashboard</h1>
         <Skeleton className="h-28 w-full rounded-[12px]" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 12 }).map((_, i) => (
@@ -267,6 +268,7 @@ const AdminDashboard = () => {
   if (error) {
     return (
       <div className="mx-auto max-w-3xl">
+        <h1 className="sr-only">Admin Dashboard</h1>
         <Alert
           variant="danger"
           title="Error loading admin dashboard"

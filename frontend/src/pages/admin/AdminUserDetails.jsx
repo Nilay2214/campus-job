@@ -89,6 +89,7 @@ const AdminUserDetails = () => {
   if (loading) {
     return (
       <div className="space-y-6" role="status" aria-label="Loading user details">
+        <h1 className="sr-only">User Details</h1>
         <Skeleton className="h-32 w-full rounded-[12px]" />
         <Skeleton className="h-64 w-full rounded-[12px]" />
       </div>
@@ -98,6 +99,7 @@ const AdminUserDetails = () => {
   if (error || !detail) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
+        <h1 className="sr-only">User Details</h1>
         <Link
           to="/admin/users"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2563EB] hover:underline"
